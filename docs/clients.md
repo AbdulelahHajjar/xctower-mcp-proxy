@@ -18,8 +18,9 @@ Use **Enter** to continue, **Esc** to go back and **Page Up / Page Down** to scr
 <details>
 <summary>What setup reads and writes</summary>
 
-- Setup finds `claude` and `codex` on `PATH` and in common install locations.
-  It respects `CLAUDE_CONFIG_DIR` and `CODEX_HOME`.
+- Setup looks for `claude` and `codex` in standard install locations on `PATH`.
+  It respects `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. If the Codex CLI is unavailable,
+  setup and `doctor` skip Codex without reading its settings.
 - It reads user settings only. It never scans projects, enumerates apps or starts
   configured MCP servers. A project override can still take precedence.
 - Codex works on a private temporary copy of your TOML settings. For a new Claude Code

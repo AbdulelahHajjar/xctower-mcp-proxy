@@ -82,6 +82,19 @@ struct ClientTests {
         #expect(throws: Failure.self) { try CodingClient.codex.settings(home: home.url, environment: custom) }
     }
 
+    @Test func codexSettingsAloneDoNotRegisterAClient() throws {
+        let config = home.url.appendingPathComponent("config.toml")
+        let settings = Data("[mcp_servers.xcode]\ncommand = 'other'\n".utf8)
+        try settings.write(to: config)
+        let client = try CodingClient.codex.inspect(
+            home: home.url,
+            entry: entry,
+            environment: ["PATH": "/usr/bin:/bin", "CODEX_HOME": home.url.path]
+        )
+        #expect(client == nil)
+        #expect(try Data(contentsOf: config) == settings)
+    }
+
     @Test func optionalClientRoundTrips() throws {
         let env = ["PATH": ProcessInfo.processInfo.environment["PATH"] ?? "",
                    "CLAUDE_CONFIG_DIR": home.url.path, "CODEX_HOME": home.url.path]

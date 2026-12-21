@@ -47,25 +47,22 @@ enum CodingClient: String, CaseIterable, Sendable {
         entry: String,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) throws -> ClientConnection? {
-        let file = try UserFile(settings(home: home, environment: environment))
         let tool = executable(home: home, environment: environment)
-        var servers: [String: Any] = [:]
-        if let data = file.bytes {
-            switch self {
-            case .claude: servers = try ClaudeSettings.servers(data)
-            case .codex:
-                guard let tool else {
-                    throw Failure("Codex settings exist but the CLI is unavailable. Check PATH or configure Xcode manually.")
-                }
-                servers = try ClientTool(tool, client: self).codex(data).0
-            }
+        let readServers: (Data) throws -> [String: Any]
+        switch self {
+        case .claude:
+            readServers = ClaudeSettings.servers
+        case .codex:
+            guard let tool else { return nil }
+            readServers = { try ClientTool(tool, client: self).codex($0).0 }
         }
+        let file = try UserFile(settings(home: home, environment: environment))
         return try ClientConnection(
             client: self,
             file: file,
             executable: tool,
             entry: entry,
-            servers: servers
+            servers: file.bytes.map(readServers) ?? [:]
         )
     }
 }

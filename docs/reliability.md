@@ -15,6 +15,9 @@ without running interactive Claude Code or Codex sessions.
 
 ## Setup and doctor
 
+- **Xcode identity** · The Apple Developer download passed both installed and running checks.
+  A signed Mac App Store app exercised the store check with matching and mismatched identities.
+  We haven’t tested a Mac App Store copy of Xcode end to end.
 - Xcode 27.2 showed the PID and path in one field. A separate AppKit alert reused the same
   dialog, text and button identifiers. In a read-only AppKit test with a simulated startup,
   the helper matched an Arabic question and rejected a conflicting PID and a renamed button.

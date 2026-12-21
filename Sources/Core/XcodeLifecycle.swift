@@ -26,7 +26,7 @@ package final class XcodeLifecycle {
             center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) {
                 [weak self] notification in
                 guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                      app.bundleIdentifier == "com.apple.dt.Xcode" else { return }
+                      app.bundleIdentifier == XcodeMCP.xcodeIdentifier else { return }
                 DispatchQueue.main.async {
                     guard let self, self.current == app, app.isTerminated == false else { return }
                     self.receive(.activated)
@@ -57,7 +57,7 @@ package final class XcodeLifecycle {
 private extension XcodeLifecycle {
     func refresh() {
         let apps = NSWorkspace.shared.runningApplications.filter {
-            $0.bundleIdentifier == "com.apple.dt.Xcode" && $0.isTerminated == false
+            $0.bundleIdentifier == XcodeMCP.xcodeIdentifier && $0.isTerminated == false
         }
         let selected = apps.count == 1 ? apps.first : nil
         if selected != current {

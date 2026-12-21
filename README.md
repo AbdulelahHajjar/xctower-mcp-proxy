@@ -28,7 +28,8 @@ Homebrew builds XCTower on your Mac. Auto Approve and Serialize are off by defau
 
 ### Requirements
 
-- macOS 26 or later and full Xcode 26.3 or later with Swift 6.2+ and `mcpbridge`.
+- macOS 26 or later and full Xcode 26.3 or later from Apple Developer or the Mac App Store,
+  with Swift 6.2+ and `mcpbridge`.
 - In **Xcode → Settings → Intelligence → Model Context Protocol**, set
   [Allow External Agents to Use Xcode Tools](https://developer.apple.com/documentation/xcode/giving-external-agents-access-to-xcode)
   to **While Xcode is Open**. **Always** also works.

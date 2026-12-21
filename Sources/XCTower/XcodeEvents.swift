@@ -61,7 +61,7 @@ struct XcodeEvents {
             }
             task.arguments = ["-F", "-a", bundle.path, project.path]
         } else {
-            task.arguments = ["-F", "-b", "com.apple.dt.Xcode", project.path]
+            task.arguments = ["-F", "-b", XcodeMCP.xcodeIdentifier, project.path]
         }
         try task.run()
         return task

@@ -55,7 +55,11 @@ check the connection in your agent and revoke the old CLI’s grant.
 
 ## What gets approved
 
-The helper verifies Xcode’s signature and looks for one untitled dialog with a single
+XCTower asks macOS to verify Xcode’s signature and signing identifier (`com.apple.dt.Xcode`).
+It accepts Apple’s platform signature or a Mac App Store signature for Xcode’s team
+(`59GAB85EFG`). The same check applies to installed apps and running processes.
+
+The helper looks for one untitled dialog with a single
 **Allow** button. It reads `PID:` and `Path:` together from the same text field. The running
 executable must match the displayed path exactly and be on your trust list.
 

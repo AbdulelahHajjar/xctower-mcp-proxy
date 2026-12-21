@@ -1,6 +1,5 @@
 import AppKit
 import Core
-import Security
 
 @MainActor
 struct XcodePrerequisite {
@@ -11,9 +10,9 @@ struct XcodePrerequisite {
         return nil
     }
     var installedApps: () -> [URL] = {
-        NSWorkspace.shared.urlsForApplications(withBundleIdentifier: "com.apple.dt.Xcode")
+        NSWorkspace.shared.urlsForApplications(withBundleIdentifier: XcodeMCP.xcodeIdentifier)
     }
-    var isAppleXcode: (URL) -> Bool = verifyIdentity
+    var isAppleXcode: (URL) -> Bool = XcodeMCP.isXcode(at:)
 
     func inspect() throws -> String {
         let pids = runningPIDs().sorted()
@@ -58,18 +57,5 @@ private extension XcodePrerequisite {
     func usableBridge(_ path: String) -> Bool {
         var info = stat()
         return stat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG && access(path, R_OK | X_OK) == 0
-    }
-
-    nonisolated static func verifyIdentity(_ app: URL) -> Bool {
-        var code: SecStaticCode?
-        var requirement: SecRequirement?
-        let rule = #"identifier "com.apple.dt.Xcode" and anchor apple"# as CFString
-        guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,
-              SecRequirementCreateWithString(rule, [], &requirement) == errSecSuccess, let requirement else {
-            return false
-        }
-        // Verify the app's executable without scanning every SDK or contacting the network.
-        let flags: SecCSFlags = [.noNetworkAccess, SecCSFlags(rawValue: kSecCSDoNotValidateResources)]
-        return SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess
     }
 }

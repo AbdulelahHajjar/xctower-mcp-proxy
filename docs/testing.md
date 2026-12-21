@@ -21,7 +21,7 @@ swift test -c release
 
 For the terminal tests, pass an installed CLI with its matching helper. The tests copy both
 into temporary source and Homebrew layouts. They check that a broken install stops diagnosis
-and a repaired one reveals duplicate entries and a pending approval. Optional client cases
+and a repaired one distinguishes abandoned startup records from unconfirmed Allow clicks. Optional client cases
 use the installed Claude Code and Codex executables in temporary homes.
 
 ```sh
@@ -80,6 +80,15 @@ Keep personal work out of these trials.
 Set hard deadlines. **Stop** on a wrong project, unexpected press, duplicate action,
 missing reply or lost window. Close only test clients and windows. Confirm the lease is
 free, original windows remain, test processes have exited and a fresh listing succeeds.
+
+### Check expired requests
+
+1. With the helper enrolled, pause a disposable client during startup and let Xcode show
+   the request. End that client before approval. Leave the project and Xcode open.
+2. Check for one **Don’t Allow** action for that exited client. Check that the dialog
+   disappears and that no Allow action occurs for it. Repeat with an older Homebrew keg.
+3. Start a new client. Confirm a live workspace reply without any cleanup command.
+   A live requester with no authenticated startup must receive neither action.
 
 ### Check an upgrade
 

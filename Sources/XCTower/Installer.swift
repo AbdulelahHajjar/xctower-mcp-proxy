@@ -297,14 +297,12 @@ private extension Installer {
         )
         guard fd >= 0 else { throw Failure("Cannot inspect the trust lock.") }
         defer { close(fd) }
-        var info = stat()
-        guard flock(fd, LOCK_EX | LOCK_NB) == 0, fstat(fd, &info) == 0,
-              info.st_size == 0, info.st_nlink == 1, info.st_uid == getuid(),
-              info.st_mode & S_IFMT == S_IFREG,
-              try ApprovalRecord.read(state.appendingPathComponent("pending-press.json"))?.expired != false else {
-            throw Failure("Resolve the outstanding Xcode approval before updating the helper.")
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+            throw Failure("Another connection is starting. Wait for it before updating the helper.")
         }
         defer { flock(fd, LOCK_UN) }
+        try StartupRecord.validate(fd)
+        try StartupRecord.requireResolvedPress(state)
         try snapshot.revalidate()
         if unload {
             try job.unload(using: service, expected: job.legacy ? [local.path, "approve"] : job.arguments)

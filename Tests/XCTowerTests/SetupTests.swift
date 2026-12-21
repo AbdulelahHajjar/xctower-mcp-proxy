@@ -26,80 +26,39 @@ struct SetupTests {
         try SetupState.setLease(false, home: home.url)
     }
 
-    @Test func recoveryRequiresAnIdleLockAndAResolvedPress() throws {
+    @Test func abandonedStartupDoesNotBlockSetupOrMaskAnUncertainPress() throws {
         let home = try TestHome()
         let path = home.url.appendingPathComponent("trust.lock")
-        func recover() throws -> Bool {
-            try StartupRecord.confirmCleared(home.url, isCurrentXcode: { $0 == getpid() })
-        }
-        #expect(try recover() == false)
+        try StartupRecord.inspect(home.url)
         #expect(FileManager.default.fileExists(atPath: path.path) == false)
-        let exited: pid_t = 2147483647
-        let retired = [getpid(), exited].withUnsafeBytes { Data($0) }
-        try retired.write(to: path)
-        #expect(throws: Failure.self) { try StartupRecord.inspect(home.url) }
-        let fd = open(path.path, O_RDWR | O_CLOEXEC)
-        try #require(fd >= 0)
-        defer { close(fd) }
-        try #require(flock(fd, LOCK_EX | LOCK_NB) == 0)
-        let legacy = try #require(try StartupRecord.pending(descriptor: fd))
-        #expect(legacy.blocksStartup(for: exited))
-        #expect(throws: Failure.self) { try recover() }
-        try #require(flock(fd, LOCK_UN) == 0)
-        #expect(throws: Failure.self) { try StartupRecord.confirmCleared(home.url, isCurrentXcode: { _ in false }) }
+        let interrupted = [getpid()].withUnsafeBytes { Data($0) }
+        try interrupted.write(to: path)
+        try StartupRecord.inspect(home.url)
+        _ = try withFileLock(path) {
+            #expect(throws: Failure.self) { try StartupRecord.inspect(home.url) }
+        }
         let pending = home.url.appendingPathComponent("pending-press.json")
         try JSONEncoder().encode(ApprovalRecord(xcode: getpid(), requester: getppid())).write(to: pending)
-        #expect(throws: Failure.self) { try recover() }
-        #expect(try Data(contentsOf: path) == retired)
-        try FileManager.default.removeItem(at: pending)
-        #expect(try recover())
-        #expect(try Data(contentsOf: path).isEmpty)
-        #expect(try recover() == false)
+        #expect(throws: Failure.self) { try StartupRecord.inspect(home.url) }
+        try JSONEncoder().encode(ApprovalRecord(xcode: getpid(), requester: 2147483647)).write(to: pending)
         try StartupRecord.inspect(home.url)
+        #expect(try Data(contentsOf: path) == interrupted)
     }
 
-    @Test func recoveryLeavesReplacedLocksAndLinksIntact() throws {
-        let home = try TestHome()
-        let lock = home.url.appendingPathComponent("trust.lock")
-        let original = home.url.appendingPathComponent("original")
-        let data = [getpid()].withUnsafeBytes { Data($0) }
-        try data.write(to: lock)
-        #expect(throws: Failure.self) {
-            try StartupRecord.confirmCleared(home.url) { _ in
-                try FileManager.default.moveItem(at: lock, to: original)
-                try data.write(to: lock)
-                return true
-            }
-        }
-        #expect(try Data(contentsOf: original) == data)
-        #expect(try Data(contentsOf: lock) == data)
-        try FileManager.default.removeItem(at: lock)
-        try FileManager.default.createSymbolicLink(at: lock, withDestinationURL: original)
-        #expect(throws: Failure.self) { try StartupRecord.confirmCleared(home.url, isCurrentXcode: { _ in true }) }
-        #expect(try Data(contentsOf: original) == data)
-    }
-
-    @Test func recoveryRejectsInvalidRecordsAndActiveRequesters() throws {
+    @Test func inspectionRejectsLinksAndInvalidRecords() throws {
         let home = try TestHome()
         let path = home.url.appendingPathComponent("trust.lock")
-        let exited: pid_t = 2147483647
-        for words in [[getpid(), getppid()], [getpid(), getpid()], [0, exited], [getpid(), exited, 1]] {
+        let original = home.url.appendingPathComponent("original")
+        try Data().write(to: original)
+        try FileManager.default.createSymbolicLink(at: path, withDestinationURL: original)
+        #expect(throws: (any Error).self) { try StartupRecord.inspect(home.url) }
+        try FileManager.default.removeItem(at: path)
+        for words: [pid_t] in [[0], [getpid(), getppid(), 1]] {
             let data = words.withUnsafeBytes { Data($0) }
             try data.write(to: path)
-            #expect(throws: Failure.self) { try StartupRecord.confirmCleared(home.url, isCurrentXcode: { _ in true }) }
+            #expect(throws: Failure.self) { try StartupRecord.inspect(home.url) }
             #expect(try Data(contentsOf: path) == data)
         }
-        try Data().write(to: path)
-        let fd = open(path.path, O_RDWR)
-        try #require(fd >= 0)
-        defer { close(fd) }
-        try #require(ApprovalOwner(xcode: exited, requester: getpid()).write(to: fd))
-        let original = try Data(contentsOf: path)
-        #expect(throws: Failure.self) { try StartupRecord.confirmCleared(home.url) }
-        #expect(try Data(contentsOf: path) == original)
-        try #require(ApprovalOwner(xcode: exited, requester: exited - 1).write(to: fd))
-        #expect(try StartupRecord.confirmCleared(home.url))
-        #expect(try Data(contentsOf: path).isEmpty)
     }
 
     @Test func helperGuidanceAndFirstRunDefaults() throws {

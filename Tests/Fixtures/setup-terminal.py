@@ -114,7 +114,7 @@ with tempfile.TemporaryDirectory(prefix="xctower-test-") as directory:
     run(home, [("Connect manually", b"\r"), ("Enable Auto Approve", b"\r"),
                ("parallel", b"\r"), ("Enter Finish", block_state)])
     for args in [("check",), ("doctor", "--live"), ("doctor", "--prompt-cleared"),
-                 ("doctor", "--live", "--prompt-cleared"), ("prompt-cleared", "extra"),
+                 ("doctor", "--live", "--prompt-cleared"), ("prompt-cleared",),
                  ("serve", "--live"), ("serve", "--prompt-cleared")]:
         run(home, [("Usage: xctower", b"")], args, expected=1)
     state.unlink()
@@ -139,7 +139,7 @@ with tempfile.TemporaryDirectory(prefix="xctower-test-") as directory:
     checked = doctor(home, cli)
     assert checked.startswith("✓ Installation · Source verified\n✓ Xcode · "), checked
     assert checked.count("· Check manually in Xcode") == 1 and "While Xcode is Open" in checked, checked
-    assert "! Claude Code · Multiple Xcode entries" in checked and "! Startup · An earlier connection" in checked, checked
+    assert "! Claude Code · Multiple Xcode entries" in checked and "✓ Startup · No active startup" in checked, checked
     assert "Local checks only." in checked and "xcode-select" not in checked, checked
     assert duplicate.read_text() == original and lock.read_bytes() == interrupted
     print(checked.splitlines()[1])
@@ -158,16 +158,19 @@ with tempfile.TemporaryDirectory(prefix="xctower-test-") as directory:
         shutil.copy2(payload, keg / "libexec/xctower-approver")
         checked = doctor(home, command)
         assert checked.startswith("✓ Installation · Homebrew verified\n✓ Xcode · "), checked
-        assert "! Claude Code · Multiple Xcode entries" in checked and "! Startup · An earlier connection" in checked
+        assert "! Claude Code · Multiple Xcode entries" in checked and "✓ Startup · No active startup" in checked
 
     duplicate.unlink()
-    run(home, [("! Startup · An earlier connection", b"")], ("doctor",), expected=1)
+    # A real Allow attempt still blocks startup after the startup lock is released.
+    pending = state / "pending-press.json"
+    press = json.dumps({"xcode": os.getpid(), "requester": os.getppid()})
+    pending.write_text(press)
+    run(home, [("! Startup · An Allow click is unresolved", b"")], ("doctor",), expected=1)
+    assert pending.read_text() == press
+    pending.unlink()
     companion.unlink()
     companion.parent.rmdir()
     assert list(state.iterdir()) == [lock] and lock.read_bytes() == interrupted
-    run(home, [("Interrupted approval cleared.", b"")], ("prompt-cleared",))
-    run(home, [("No interrupted approval", b"")], ("prompt-cleared",))
-    assert list(state.iterdir()) == [lock] and lock.stat().st_size == 0
     assert not (home / ".local").exists()
     lock.unlink()
     state.rmdir()

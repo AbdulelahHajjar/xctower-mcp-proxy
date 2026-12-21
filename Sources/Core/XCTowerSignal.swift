@@ -4,7 +4,6 @@ import Foundation
 
 /// These notifications are hints. They contain neither authority nor a reliable event count.
 package enum XCTowerSignal: String {
-    case approvalCleared
     case projectOpened
 
     package func post(in directory: URL) throws {

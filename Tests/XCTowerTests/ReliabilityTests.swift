@@ -92,7 +92,7 @@ struct ReliabilityTests {
         #expect(second.connectionStage == .closed)
     }
 
-    @Test func interruptedApprovalBlocksQueuedAndNewClientsUntilConfirmed() async throws {
+    @Test func interruptedStartupPassesTheLockToQueuedAndNewClients() async throws {
         let home = try TestHome()
         let (outcomes, events) = AsyncStream<String>.makeStream()
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { events.finish() }
@@ -107,11 +107,11 @@ struct ReliabilityTests {
                     events.yield("launch " + name)
                     return "/bin/cat"
                 },
-                emit: { line in
-                    if decode(line)?["id"] as? Int == 7 { events.yield("blocked " + name) }
-                }
+                emit: { _ in }
             )
         }
+        let lock = home.url.appendingPathComponent("trust.lock")
+        try [getpid()].withUnsafeBytes { try Data($0).write(to: lock) }
         let first = client("owner")
         let queued = client("queued")
         let fresh = client("fresh")
@@ -120,24 +120,53 @@ struct ReliabilityTests {
         first.receive(ready)
         try #require(await results.next() == "launch owner")
         queued.receive(ready)
-        queued.handleAgentLine(#"{"method":"tools/list","id":7}"#)
         let owner = try #require(first.activeApproval)
         #expect(ApprovalOwner(xcode: getpid(), requester: getpid()).isActive(in: home.url) == false)
         #expect(owner.isActive(in: home.url))
         first.stopBridge()
         #expect(owner.isActive(in: home.url) == false)
-        try #require(await results.next() == "blocked queued")
-        #expect(queued.connectionStage == .unresolved)
-        fresh.receive(ready)
-        fresh.handleAgentLine(#"{"method":"tools/list","id":7}"#)
-        try #require(await results.next() == "blocked fresh")
-        #expect(fresh.connectionStage == .unresolved)
-        #expect(queued.bridge == nil && fresh.bridge == nil)
-        let observer = try queued.observePromptRecovery()
-        defer { withExtendedLifetime(observer) {} }
-        try #require(try StartupRecord.confirmCleared(home.url, isCurrentXcode: { $0 == getpid() }))
         try #require(await results.next() == "launch queued")
-        #expect(queued.bridge != nil && fresh.bridge == nil)
+        #expect(queued.bridge != nil)
+        fresh.receive(ready)
+        queued.stopBridge()
+        try #require(await results.next() == "launch fresh")
+        #expect(fresh.bridge != nil)
+    }
+
+    @Test func aCrashCannotBypassAnUncertainAllow() async throws {
+        let home = try TestHome()
+        let lock = home.url.appendingPathComponent("trust.lock")
+        let fd = open(lock.path, O_CREAT | O_RDWR, 0o600)
+        try #require(fd >= 0)
+        defer { close(fd) }
+        let old = ApprovalOwner(xcode: getpid(), requester: getppid())
+        try #require(old.write(to: fd))
+        let pending = home.url.appendingPathComponent("pending-press.json")
+        let record = ApprovalRecord(xcode: getpid(), requester: getppid())
+        try JSONEncoder().encode(record).write(to: pending)
+        let (stream, events) = AsyncStream<String>.makeStream()
+        defer { events.finish() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { events.finish() }
+        var results = stream.makeAsyncIterator()
+        let client = Shim(
+            directory: home.url,
+            lease: home.lease(),
+            requiresLease: false,
+            bridgePath: { _ in events.yield("launch"); return "/bin/cat" },
+            emit: { _ in events.yield("response") }
+        )
+        defer { client.stopBridge() }
+        client.receive(.changed(.ready(getpid(), generation: 1)))
+        client.handleAgentLine(#"{"method":"tools/list","id":7}"#)
+        try #require(await results.next() == "response")
+        #expect(client.connectionStage == .local)
+        #expect(client.bridge == nil)
+        #expect(try ApprovalRecord.read(pending)?.expired == false)
+        try FileManager.default.removeItem(at: pending)
+        client.receive(.activated)
+        try #require(await results.next() == "launch")
+        #expect(client.activeApproval?.isActive(in: home.url) == true)
+        #expect(old.isActive(in: home.url) == false)
     }
 
     @Test func aBusyProjectMutexCannotLoseALiveListingOrReuseAStaleOne() throws {
@@ -175,7 +204,7 @@ struct ReliabilityTests {
         server.stopBridge()
     }
 
-    @Test func aHandshakeErrorCannotProveThePromptWasDismissed() async throws {
+    @Test func aHandshakeErrorFailsTheAttemptAndReleasesTheLock() async throws {
         let home = try TestHome()
         let fixture = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
@@ -195,11 +224,11 @@ struct ReliabilityTests {
         client.receive(.changed(.ready(getpid(), generation: 1)))
         client.handleAgentLine(#"{"method":"tools/list","id":12}"#)
         try #require(await results.next() != nil)
-        #expect(client.connectionStage == .unresolved)
+        #expect(client.connectionStage == .failed)
         let owner = ApprovalOwner(xcode: getpid(), requester: getpid())
         #expect(owner.isActive(in: home.url) == false)
         let record = try Data(contentsOf: home.url.appendingPathComponent("trust.lock"))
-        #expect(record.count == MemoryLayout<pid_t>.size)
+        #expect(record.isEmpty)
     }
 
     @Test func lateWindowReplyCannotAuthorizeAProjectOrReplayACall() async throws {

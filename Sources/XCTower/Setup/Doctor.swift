@@ -59,7 +59,7 @@ struct Doctor {
         }
         check("Startup") {
             try StartupRecord.inspect(home.appendingPathComponent(".xctower"))
-            return "No pending Xcode approval or handoff"
+            return "No active startup, handoff or unconfirmed Allow click"
         }
         installer.report("Local checks only. Xcode connectivity and Accessibility were not tested.")
         return healthy

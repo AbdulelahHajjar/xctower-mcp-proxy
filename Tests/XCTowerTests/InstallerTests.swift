@@ -255,6 +255,8 @@ struct InstallerTests {
         )
         try installer.install(["--lease"])
         installer.source = home.url.appendingPathComponent("bin")
+        let lock = home.url.appendingPathComponent(".xctower/trust.lock")
+        try [getpid()].withUnsafeBytes { try Data($0).write(to: lock) }
         try installer.configure(approval: true)
         let helper = ApprovalInstallation.helper(in: home.url)
         let inode = try InstallTransaction.inode(helper)

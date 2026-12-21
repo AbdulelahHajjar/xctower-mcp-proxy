@@ -12,6 +12,7 @@ package final class Approver {
     private var waiting: ((ApprovalStatus) -> Void)?
     static let debug = ProcessInfo.processInfo.environment["XCTOWER_DEBUG"] != nil
     private var observer: WindowObserver?
+    private var requesterExit: DispatchSourceProcess?
     private var pendingRetry: Task<Void, Never>?
     private var session = ApprovalSession()
     private var target: pid_t?
@@ -19,6 +20,7 @@ package final class Approver {
     private var lastBlocked: String?
 
     isolated deinit {
+        requesterExit?.cancel()
         pendingRetry?.cancel()
     }
 
@@ -72,6 +74,10 @@ package final class Approver {
               XcodeMCP.loadTrustedPaths().contains(where: install.matchesEntry) else { return reply(.untrusted) }
         guard XcodeMCP.runningXcodePIDs() == [xcode], XcodeMCP.isXcode(xcode) else {
             return reply(.observing)
+        }
+        if peer === sender, owner == request, target == xcode, observer != nil {
+            refresh("pending connection")
+            return reply(.ready)
         }
         waiting?(.unavailable)
         peer = sender
@@ -159,6 +165,8 @@ private extension Approver {
     }
 
     func detach() {
+        requesterExit?.cancel()
+        requesterExit = nil
         pendingRetry?.cancel()
         pendingRetry = nil
         observer = nil
@@ -211,6 +219,30 @@ private extension Approver {
         }
     }
 
+    /// A requester can exit without Xcode changing focus or creating another window.
+    func watchExit(of pid: pid_t?) {
+        if requesterExit?.handle == pid.map(UInt.init) { return }
+        requesterExit?.cancel()
+        requesterExit = nil
+        guard let pid else { return }
+        let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
+        source.setRegistrationHandler { [weak self] in
+            // Exit can race registration. Recheck after the kernel installs the source.
+            DispatchQueue.main.async {
+                do {
+                    if try ApprovalOwner.birth(pid) == nil { self?.inspect("requester exited during registration") }
+                } catch {
+                    self?.blocked("Cannot check the Xcode requester’s process.")
+                }
+            }
+        }
+        source.setEventHandler { [weak self] in
+            DispatchQueue.main.async { self?.inspect("requester exited") }
+        }
+        requesterExit = source
+        source.activate()
+    }
+
     func inspect(_ event: String) {
         guard enrolled else {
             detach()
@@ -237,7 +269,10 @@ private extension Approver {
                         Self.log("Candidate pid=\(pid ?? 0) paths=\(paths) buttons=\(dialog.buttons.count)")
                     }
                 }
-                guard dialogs.isEmpty == false else { return ScanResult.noDialog }
+                guard dialogs.isEmpty == false else {
+                    watchExit(of: nil)
+                    return ScanResult.noDialog
+                }
                 guard checkAccess(), XcodeMCP.runningXcodePIDs() == [pid], XcodeMCP.isXcode(pid) else {
                     return .blocked("Cannot confirm Xcode identity and access before approval.")
                 }
@@ -248,6 +283,34 @@ private extension Approver {
                 }
                 let paths = XcodeMCP.loadTrustedPaths()
                 let trusted = paths.map { install.matchesEntry($0) ? targetPath : $0 }
+                if waiting != nil, let owner {
+                    session.excludeExistingRequests(dialogs, from: owner.requester)
+                }
+                if dialogs.count == 1, let dialog = dialogs.first, paths.contains(where: install.matchesEntry) {
+                    if let result = try session.declineIfExpired(
+                        dialog,
+                        install: install,
+                        exited: { [weak self] requester in
+                            let exited = try ApprovalOwner.birth(requester) == nil
+                            self?.watchExit(of: exited ? nil : requester)
+                            return exited
+                        },
+                        reread: {
+                            let current = try XcodeLook(pid: pid).windows.compactMap(ApprovalDialog.read)
+                            guard current.count == 1, AXIsProcessTrusted(),
+                                  XcodeMCP.runningXcodePIDs() == [pid], XcodeMCP.isXcode(pid),
+                                  try ApprovalInstallation.load(in: directory) == install,
+                                  install.target()?.utf8.elementsEqual(targetPath.utf8) == true,
+                                  XcodeMCP.loadTrustedPaths().contains(where: install.matchesEntry) else { return nil }
+                            return current.first
+                        },
+                        press: { AXUIElementPerformAction($0, kAXPressAction as CFString) }
+                    ) {
+                        return result
+                    }
+                } else {
+                    watchExit(of: nil)
+                }
                 let owner = self.owner
                 let peer = self.peer
                 return session.decide(
@@ -287,6 +350,9 @@ private extension Approver {
                 )
             }
             switch result {
+            case .declined(let request):
+                Self.log("\(event): Don’t Allow press accepted for expired XCTower pid \(request).")
+                lastBlocked = nil
             case .pressed(let request):
                 Self.log("\(event): Allow press accepted for pid \(request). Connection unconfirmed.")
                 lastBlocked = nil
@@ -299,6 +365,8 @@ private extension Approver {
             case .alreadyAttempted:
                 break
             }
+        } catch is POSIXError {
+            blocked("Cannot verify process or approval state. Leaving the Xcode dialog untouched.")
         } catch {
             blocked((error as? XcodeLook.Error)?.errorDescription ?? "Cannot inspect the approval settings.")
             _ = checkAccess()

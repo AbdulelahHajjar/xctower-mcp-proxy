@@ -1,6 +1,6 @@
 enum ConnectionStage: String {
     case closed, launching, ambiguous, queued, initializing, discovering, disconnected, failed
-    case local, bridge, unresolved, approver
+    case local, bridge, approver
 
     var advice: String {
         switch self {
@@ -20,11 +20,6 @@ enum ConnectionStage: String {
             "Waiting for the approval helper. Check Accessibility and run xctower attach-approver."
         case .bridge:
             "Cannot verify or start the Xcode bridge. Use a full Apple Xcode installation with mcpbridge."
-        case .unresolved:
-            """
-            An earlier connection ended before approval was confirmed. Inspect Xcode and decline any stale prompt. \
-            Only then run xctower prompt-cleared.
-            """
         case .disconnected:
             "Xcode is disconnected. Confirm Xcode is still running and reconnect."
         case .failed:

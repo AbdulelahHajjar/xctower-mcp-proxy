@@ -94,13 +94,19 @@ package enum XcodeMCP {
 
     /// Xcode inserts invisible line-break marks into the displayed path.
     package static func approvedPath(in texts: [String], trusted: [String]) -> String? {
+        guard let path = displayedPath(in: texts),
+              trusted.contains(where: { $0.utf8.elementsEqual(path.utf8) }) else { return nil }
+        return path
+    }
+
+    package static func displayedPath(in texts: [String]) -> String? {
         var match: String?
         for text in texts {
             for line in text.split(whereSeparator: \.isNewline) {
                 guard line.hasPrefix(pathLinePrefix) else { continue }
                 let raw = String(line.dropFirst(pathLinePrefix.count).drop(while: { $0 == " " || $0 == "\t" }))
                 let path = raw.replacingOccurrences(of: "/\u{200B}", with: "/")
-                guard path.hasPrefix("/"), trusted.contains(where: { $0.utf8.elementsEqual(path.utf8) }),
+                guard path.hasPrefix("/"),
                       match == nil || match?.utf8.elementsEqual(path.utf8) == true else { return nil }
                 if raw != path, FileManager.default.fileExists(atPath: raw) { return nil }
                 match = path

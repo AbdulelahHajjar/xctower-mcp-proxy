@@ -14,7 +14,8 @@ lifetime gets fresh observers, even when macOS reuses a process ID.
 - **Recovery** · Activation, wake, a handoff, a tool call or a list refresh after failure
   can restart discovery. The call that encountered a disconnect returns an error.
 - **Approval** · The helper observes window creation and focus changes. It also inspects
-  current windows at attachment, activation, wake and a connection signal.
+  current windows at attachment, activation, wake and a connection signal. While a recognized
+  XCTower request is visible it watches for the requester to exit, even if focus never changes.
 
 There’s no periodic scan. Opening a project from Welcome while Xcode stays active may produce
 no activation. If the server stays offline, focus the project and request a fresh tool list.

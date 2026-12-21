@@ -12,8 +12,8 @@ struct SignalTests {
         let (stream, events) = AsyncStream<String>.makeStream()
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { events.finish() }
         let openings = try XCTowerSignal.projectOpened.observe(in: home.url) { events.yield("opened") }
-        let connections = try XCTowerSignal.approvalCleared.observe(in: home.url) { events.yield("approvalCleared") }
-        defer { withExtendedLifetime((openings, connections)) {} }
+        let elsewhere = try XCTowerSignal.projectOpened.observe(in: other.url) { events.yield("other") }
+        defer { withExtendedLifetime((openings, elsewhere)) {} }
         var iterator = stream.makeAsyncIterator()
         var handoff = ProjectHandoff(
             directory: home.url,
@@ -23,9 +23,8 @@ struct SignalTests {
         )
         #expect(throws: Failure.self) { try handoff.take(project) }
         try XCTowerSignal.projectOpened.post(in: other.url)
-        try XCTowerSignal.approvalCleared.post(in: home.url)
         let first = await iterator.next()
-        #expect(first == "approvalCleared")
+        #expect(first == "other")
 
         let window = ProjectWindow(pid: 55, id: 7, path: project.path)
         handoff.windows = { [window] in [window] }

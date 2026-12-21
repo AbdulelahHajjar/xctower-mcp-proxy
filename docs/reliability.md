@@ -93,8 +93,8 @@ in the queue. In each run, the same number of owners exited after verification.
   On macOS 27.2 a dedicated local signature also retained access after changing and restoring
   the embedded version. The Developer ID check rejected that local identity.
 - A 34 s block yielded a live reply after 34.434 s despite a cached catalog. An unreleased
-  queue failed at 60 s. An untrusted client left a prompt after 60.002 s. Waiting and new
-  clients reported `unresolved`. No second prompt appeared. After manual recovery, live checks
+  queue failed at 60 s. An untrusted client left a prompt after 60.002 s in the earlier release.
+  After manual recovery, live checks
   took 407 and 246 ms with the lease mutex held. Uncertain-press restart tests used simulated AX.
 
 </details>

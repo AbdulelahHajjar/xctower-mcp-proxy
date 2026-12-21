@@ -406,15 +406,12 @@ final class Shim {
     private func rejectHandshake(_ step: String) {
         let failure = "Xcode \(step) failed."
         shimLog(failure)
-        if bridgeExit != nil {
-            failStartup(ConnectionStage.unresolved.advice, stage: .unresolved)
-        } else {
-            failStartup(failure)
-        }
+        failStartup(failure)
     }
 
     private func clearApproval() {
-        do { try trustLock?.finishApproval() }
+        guard let trustLock, trustLock.owner != nil else { return }
+        do { try trustLock.finishApproval() }
         catch { shimLog("Could not clear the approval record.") }
     }
 
@@ -434,18 +431,13 @@ final class Shim {
         if bridgeReady {
             stopBridge()
         } else {
-            if bridgeExit != nil {
-                failStartup(ConnectionStage.unresolved.advice, stage: .unresolved)
-            } else {
-                failStartup(rejected)
-            }
+            failStartup(rejected)
         }
     }
 
     func stopBridge() {
         epoch += 1
-        if bridge == nil && helper != nil { clearApproval() }
-        trustLock?.interruptApproval()
+        clearApproval()
         let wasReady = bridgeReady
         if let input = bridgeStdin, bridgeExit != nil {
             do { try input.close() } catch { shimLog("Cannot close bridge input.") }
@@ -533,8 +525,7 @@ final class Shim {
             sendError(id, "Xcode is still launching.", state: "waiting")
         case .ready:
             if let reason = lastSpawnFailure {
-                let failure = failureStage == .unresolved ? "unresolved" : "broken"
-                sendError(id, reason, state: reason == rejected ? "rejected" : failure)
+                sendError(id, reason, state: reason == rejected ? "rejected" : "broken")
             } else if bridge == nil && trustLock == nil {
                 sendError(id, "Xcode is disconnected. Starting discovery. The action was not sent.", state: "waiting")
             } else {
@@ -658,14 +649,7 @@ final class Shim {
                 do {
                     try result.get()
                     dlog("Acquired trust lock for Xcode pid \(pid)")
-                    if let pending = try lock.pendingApproval() {
-                        if pending.blocksStartup(for: pid) {
-                            failStartup(ConnectionStage.unresolved.advice, stage: .unresolved)
-                            return
-                        }
-                        try lock.finishApproval()
-                        try XCTowerSignal.approvalCleared.post(in: directory)
-                    }
+                    try StartupRecord.requireResolvedPress(directory)
                     try prepareApproval(pid, lock: lock)
                 } catch {
                     failStartup(error.localizedDescription, stage: .local)
@@ -760,19 +744,11 @@ final class Shim {
 
     // MARK: run
 
-    func observePromptRecovery() throws -> XCTowerSignal.Observation {
-        try XCTowerSignal.approvalCleared.observe(in: directory) { [weak self] in
-            guard let self, connectionStage == .unresolved else { return }
-            connect()
-        }
-    }
-
     func run() throws {
         let lifecycle = XcodeLifecycle { [weak self] event in self?.receive(event) }
         let handoffs = try XCTowerSignal.projectOpened.observe(in: directory) { [weak self] in
             self?.projectOpened()
         }
-        let cleared = try observePromptRecovery()
         lifecycle.start()
         let reader = Thread { [self] in
             while let line = readLine(strippingNewline: true) { DispatchQueue.main.async { self.handleAgentLine(line) } }
@@ -781,7 +757,7 @@ final class Shim {
         reader.stackSize = 1 << 20
         reader.start()
 
-        withExtendedLifetime((lifecycle, handoffs, cleared)) { CFRunLoopRun() }
+        withExtendedLifetime((lifecycle, handoffs)) { CFRunLoopRun() }
         stopBridge()
         throw Failure("Xcode event processing stopped.")
     }

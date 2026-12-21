@@ -47,7 +47,6 @@ struct XCTower {
 
     MCP server
       serve                      Start the Xcode MCP server on stdio
-      prompt-cleared             Resume connections after you dismiss a stale Xcode prompt
 
     Run xctower setup to begin. Reconnect clients after a change.
     """
@@ -89,13 +88,6 @@ struct XCTower {
         case "doctor":
             guard args.isEmpty else { throw Failure(usage) }
             if Doctor(installer: Installer(home: home)).run() == false { exit(1) }
-        case "prompt-cleared":
-            guard args.isEmpty else { throw Failure(usage) }
-            if try StartupRecord.confirmCleared(directory) {
-                print("Interrupted approval cleared. Waiting clients can reconnect.")
-            } else {
-                print("No interrupted approval to clear.")
-            }
         case "attach-approver", "detach-approver", "approver-status":
             guard args.isEmpty else { throw Failure(usage) }
             let installer = Installer(home: home)

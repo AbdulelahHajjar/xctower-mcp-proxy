@@ -59,25 +59,13 @@ final class TrustLock {
         source.activate()
     }
 
-    func pendingApproval() throws -> StartupRecord? {
-        try StartupRecord.pending(descriptor: descriptor)
-    }
-
     func beginApproval(for pid: pid_t) throws {
+        try StartupRecord.validate(descriptor)
         let request = ApprovalOwner(xcode: pid, requester: getpid())
         guard request.write(to: descriptor) else {
             throw Failure("Cannot record the pending Xcode approval.")
         }
         owner = request
-    }
-
-    func interruptApproval() {
-        guard owner != nil else { return }
-        if ftruncate(descriptor, off_t(MemoryLayout<pid_t>.size)) == 0 {
-            owner = nil
-        } else {
-            diagnostic("Could not invalidate the active approval record. Check the local trust lock.")
-        }
     }
 
     func finishApproval() throws {
@@ -88,7 +76,10 @@ final class TrustLock {
     }
 
     func release() {
-        interruptApproval()
+        if owner != nil {
+            do { try finishApproval() }
+            catch { diagnostic(error.localizedDescription) }
+        }
         completion = nil
         watcher?.cancel()
         watcher = nil

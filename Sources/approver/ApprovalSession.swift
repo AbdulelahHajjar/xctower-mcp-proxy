@@ -6,18 +6,57 @@ import Foundation
 /// list does not prove that an old dialog was destroyed.
 struct ApprovalSession {
     private var attempted = Set<AXUIElement>()
+    private var declined = Set<AXUIElement>()
     private var generation: UInt64?
 
     mutating func observe(_ state: XcodeLifecycle.State) {
         switch state {
         case .ready(_, let current):
-            if generation != current { attempted.removeAll() }
+            if generation != current {
+                attempted.removeAll()
+                declined.removeAll()
+            }
             generation = current
         case .closed:
             self = ApprovalSession()
         case .ambiguous, .launching:
             break
         }
+    }
+
+    /// These dialogs predate the new bridge. Reusing a PID cannot turn them
+    /// into requests from the new handshake.
+    mutating func excludeExistingRequests(_ dialogs: [ApprovalDialog], from requester: pid_t) {
+        for dialog in dialogs where dialog.requestPID == requester {
+            attempted.insert(dialog.window)
+        }
+    }
+
+    /// A dead requester cannot complete a handshake. Declining releases the dialog
+    /// without granting access whose scope or lifetime Xcode may change.
+    mutating func declineIfExpired(
+        _ dialog: ApprovalDialog,
+        install: ApprovalInstallation,
+        exited: (pid_t) throws -> Bool,
+        reread: () throws -> ApprovalDialog?,
+        press: (AXUIElement) -> AXError
+    ) throws -> ScanResult? {
+        guard let pid = dialog.managedRequest(for: install), try exited(pid) else { return nil }
+        guard declined.contains(dialog.window) == false else { return .alreadyAttempted }
+        attempted.insert(dialog.window)
+        guard let fresh = try reread(), fresh.window == dialog.window,
+              fresh.managedRequest(for: install) == pid,
+              fresh.texts.elementsEqual(dialog.texts, by: { $0.utf8.elementsEqual($1.utf8) }),
+              fresh.buttons == dialog.buttons, fresh.declineButtons == dialog.declineButtons,
+              let button = fresh.declineButtons.first, try exited(pid) else {
+            return .blocked("The expired Xcode access request changed.")
+        }
+        declined.insert(dialog.window)
+        let result = press(button)
+        guard result == .success else {
+            return .blocked("Could not confirm Don’t Allow for pid \(pid) (AX \(result.rawValue)).")
+        }
+        return .declined(pid)
     }
 
     mutating func decide(

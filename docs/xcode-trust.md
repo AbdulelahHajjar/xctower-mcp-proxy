@@ -2,7 +2,8 @@
 
 Xcode can ask you to click **Allow** when an agent connects. The optional
 [approval helper](../Sources/approver) listens for Xcode window events and clicks Allow
-for trusted executables. It starts when attached and at each login.
+for trusted executables. It also declines [expired XCTower requests](#expired-requests).
+It starts when attached and at each login.
 
 > [!IMPORTANT]
 > Accessibility grants broader control than the helper uses. Every client using the
@@ -87,6 +88,23 @@ approve it manually until an XCTower update supports the change.
 - **Signing** · A local key gives continuity. It cannot establish who published an update
   or protect a compromised account.
 
+## Expired requests
+
+A request from a process that has exited cannot finish connecting. The helper clicks
+**Don’t Allow** to close that request without granting access. The next live connection
+must pass the usual checks. No assumption about how long Xcode remembers a decision is
+needed to decide which button to press.
+
+The helper requires one verified Xcode dialog with the English XCTower access question,
+both button titles, a single PID, the XCTower signing identifier and a path in the
+enrolled installation. A previous Homebrew version in the same formula rack qualifies
+only for dismissal. The helper checks the process again and reads the dialog twice.
+A live or reused PID, an unreadable process or conflicting fields prevent dismissal.
+
+The helper leaves custom executables and unfamiliar prompts for you to review.
+A successful button press only means Accessibility accepted the action. Confirm that
+Xcode is available with a live `XcodeListWindows` reply.
+
 <details>
 <summary>How XCTower prevents duplicate approvals</summary>
 
@@ -94,8 +112,7 @@ approve it manually until an XCTower update supports the change.
    revision, Accessibility access and observer state before startup. A missing or incompatible
    enrolled helper blocks startup.
 2. A managed request needs both a matching [startup record](troubleshooting.md#startup-lock)
-   and a live connection to its owner. A disconnect withdraws authority. Handoff and stale-prompt
-   notifications grant no permissions.
+   and a live connection to its owner. A disconnect withdraws authority. A handoff notification grants no permissions.
 3. The helper remembers attempted dialogs for each Xcode lifetime. Before a press it records
    process lifetimes and the attempt in `~/.xctower/pending-press.json`.
 4. Only matching live discovery or a confirmed process exit retires that record. An interrupted
@@ -105,7 +122,6 @@ approve it manually until an XCTower update supports the change.
 </details>
 
 If a press times out, Xcode may have received it. Inspect Xcode and finish or close the original
-client when safe. A [stale prompt acknowledgment](troubleshooting.md#stale-prompts) cannot clear
-an uncertain press.
+client when safe. Dismissing a dialog cannot clear an uncertain Allow press.
 
 [Diagnose a connection](troubleshooting.md) · [Back to XCTower](../README.md)

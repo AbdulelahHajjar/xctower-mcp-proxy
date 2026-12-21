@@ -1,7 +1,7 @@
 import Foundation
 
-/// The first PID survives an interruption. The remaining fields are valid only
-/// while this startup holds the exclusive lock and its XPC peer is connected.
+/// An attempt is valid only while its startup holds the exclusive lock
+/// and its authenticated XPC peer is connected.
 package struct ApprovalOwner: Equatable, Sendable {
     package static let size = 5 * MemoryLayout<Int64>.size
     package let xcode: pid_t

@@ -5,7 +5,7 @@ acted already. XCTower never replays the request or quits Xcode to recover.
 
 1. **Run `xctower doctor`**. It checks the installed package and Xcode’s `mcpbridge` first.
    If either fails, follow the fix on the `!` line and rerun. Once both pass, it checks
-   agent settings, helper registration, leases and pending approvals. Errors exit with code 1.
+   agent settings, helper registration, leases, active startups and unconfirmed Allow clicks. Errors exit with code 1.
    It never connects to Xcode, asks for permissions or changes your settings.
 2. **Check [external access](../README.md#requirements) in Xcode.** The reminder in
    `doctor` appears even when access is enabled. XCTower leaves this check to you.
@@ -29,31 +29,24 @@ is enough. To check a specific copy, open just that one and rerun `xctower docto
 | `queued` | Look for an earlier client’s Allow prompt. Check that client for unfinished work. |
 | `initializing`, `discovering` | Check for a prompt and enable external agents in Xcode’s Intelligence settings. |
 | `approver` | Run `xctower approver-status`. Check [Accessibility, enrollment and helper version](xcode-trust.md). |
-| `unresolved` | Follow [stale prompt recovery](#stale-prompts). |
 | `local` | Check access to `~/.xctower` and its logs. |
 | `bridge` | Use full Apple Xcode with `mcpbridge`. |
 | `failed`, `disconnected` | Check Xcode, external access and `shim.log`. Reconnect the affected client after fixing the cause. |
 
 ## Stale prompts
 
-An unanswered request keeps later clients waiting. Silence alone cannot tell you whether
-a prompt is open. Releasing a [project lease](serialize.md) cannot clear it.
+With [Auto Approve](xcode-trust.md#expired-requests) enabled, the helper clicks **Don’t Allow**
+when it recognizes an XCTower access request and confirms its process has exited. It checks
+each request separately. A waiting connection can start when the earlier client releases
+the startup lock, even if the client crashed. There is no cleanup command.
 
-1. Find the original client. If abandoned, check for outstanding work before closing or
-   reconnecting **its MCP connection**.
-2. Inspect Xcode and decline any expired request. If you cannot confirm all prompts are gone,
-   leave the connection blocked. Avoid restarting the helper or deleting lock files.
-3. **Only after confirming the prompt is gone**, allow waiting clients to retry. Check
-   `xctower -h` for the recovery command if you’re using an earlier release.
+If a prompt stays open, check the requester in Xcode. A live client may still be waiting
+for your decision. With manual approval, a custom executable or an unrecognized prompt,
+review the request yourself. Decline expired requests in Xcode. Leave lock files intact.
 
-   ```sh
-   xctower prompt-cleared
-   ```
-
-This clears the interrupted startup record under an exclusive lock. It cannot dismiss a dialog
-or clear an uncertain press. Waiting clients may trigger a new Xcode prompt when they retry.
-If a [press was interrupted](xcode-trust.md#what-gets-approved), inspect Xcode yourself.
-Wait for a live reply before sending another project action.
+If an **Allow** click is unconfirmed, finish or close the original connection when safe.
+A live discovery reply or a confirmed process exit resolves that separate safeguard.
+A successful `doctor` check says nothing about visible dialogs or live connectivity.
 
 ## Private diagnostics
 
@@ -80,10 +73,9 @@ usable tool list before forwarding project calls.
 - **One client starts at a time.** Before launching a bridge, XCTower records both process IDs,
   start times and a unique attempt in `trust.lock`. A busy lock means wait. An inaccessible
   lock is an error. A filesystem unlock event wakes waiters without granting a project lease.
-- **A reply resolves uncertainty.** A usable catalog or a failure before spawn clears
-  the record. A crash or ambiguous handshake failure can leave a block for this Xcode lifetime.
-  A late reply can resume discovery and wake waiters. Restart older clients after an upgrade
-  so all respect the same record.
+- **An abandoned lock does not block startup.** The next owner replaces the interrupted
+  attempt under the exclusive lock. Only a live, authenticated startup can authorize
+  automatic approval of an XCTower connection.
 - **A disconnect ends the attempt.** XCTower drains final replies before handling EOF,
   preserves client IDs even when the bridge needs numeric IDs, and ignores obsolete replies.
   If Xcode exits, pending actions report an uncertain result.

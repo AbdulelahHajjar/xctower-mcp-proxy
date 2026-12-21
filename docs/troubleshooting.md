@@ -1,4 +1,20 @@
-# 🩺 Troubleshoot a connection
+# 🩺 Troubleshoot XCTower
+
+## Homebrew fails to compile `terminal.c`
+
+If you see `CompileC` and a missing `terminal.dia`, update the tap and retry the install.
+The fixed formula uses the standard build environment so Swift Build can run Clang directly.
+
+```sh
+brew update
+brew install sevenbitstools/tap/xctower
+xctower doctor
+```
+
+If the build still fails, [report the first compiler error](https://github.com/SevenBitsTools/homebrew-tap/issues)
+with your Xcode and Homebrew versions. Remove personal paths before sharing.
+
+## Check the connection
 
 **If a tool call failed mid-action, check the workspace before retrying.** Xcode may have
 acted already. XCTower never replays the request or quits Xcode to recover.

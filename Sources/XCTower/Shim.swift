@@ -543,21 +543,37 @@ final class Shim {
         }
     }
 
-    // MARK: the Xcode lease
+    // MARK: agent instructions
 
     var instructions: String {
-        let common = """
-            Request Xcode perform the action you specify. Codex can list cached tool definitions before \
-            a workspace is ready. Calls always require a live connection. If no tools appear on first \
-            use, open and focus a project and start a fresh Codex session. For connection failures, \
-            read ~/.xctower/logs/shim.log.
-            """
-        guard requiresLease else { return "\(XCTower.windowGuidance) \(common)" }
-        let command = XCTower.command
+        let cache = isCodex ? " Codex may show cached tool definitions instead." : ""
+        let project: String
+        if requiresLease {
+            let command = XCTower.command
+            project = """
+                For project work, run `\(command) take <project> --pid \(lease.pid)` in your shell even \
+                with no tools listed. Replace <project> with the .xcodeproj or .xcworkspace path. \
+                This waits for your turn and opens the project. Continue only on success.
+
+                \(XCTower.windowGuidance) When finished, even on error, run \
+                `\(command) release --pid \(lease.pid)`. Each new MCP session has its own take command and server PID.
+                """
+        } else {
+            project = """
+                For project work, open the target .xcodeproj or .xcworkspace in Xcode. \(XCTower.windowGuidance)
+                """
+        }
         return """
-            One session uses Xcode at a time. For project work, run `\(command) take <project> --pid \(lease.pid)` \
-            with this server’s PID. Wait for it to succeed. \(XCTower.windowGuidance) \
-            When finished, even on error, run `\(command) release --pid \(lease.pid)`. \(common)
+            XCTower keeps this MCP session open while Xcode is closed. An empty tool list is normal \
+            until Xcode connects.\(cache) When Xcode opens or restarts, XCTower connects and signals \
+            your client to refresh the list once Xcode supplies its tools.
+
+            \(project)
+
+            Tool calls require a live connection. A successful XcodeListWindows reply confirms it. \
+            If tools are missing or calls can’t connect, focus the project and check for an Allow prompt. \
+            Refresh missing tools or reconnect if your client can’t refresh. For persistent failures, \
+            check ~/.xctower/logs/shim.log. Check what an interrupted action did before retrying.
             """
     }
 

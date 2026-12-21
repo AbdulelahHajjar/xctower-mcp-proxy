@@ -77,11 +77,18 @@ For unattended tasks, review [Codex’s per-tool settings](https://developers.op
 
 ## Missing tools?
 
-XCTower sends `notifications/tools/list_changed` to clients that refresh their tools.
-For Codex, `~/.xctower/tool-catalog.json` caches complete tool definitions only.
-It contains no arguments or results.
+An empty tool list is normal when Xcode is closed or still connecting. XCTower sends
+instructions at startup even then. Open the project in Xcode or, with [Serialize](serialize.md),
+let the agent run the `take` command in those instructions.
 
-On first use or after upgrading Xcode, open a project, allow discovery and start a fresh
-client session if needed. A live tool call confirms that Xcode is responding.
+When Xcode supplies its tools, XCTower sends `notifications/tools/list_changed` so your
+client can refresh the list in the same session. If tools are missing or calls can’t connect,
+focus the project window and check for an **Allow** prompt. Refresh missing tools in your
+client. If it can’t refresh, reconnect it. With Serialize, use the new session’s `take`
+command and server PID after reconnecting.
+
+Codex can show tools while Xcode is closed. `~/.xctower/tool-catalog.json` caches complete
+tool definitions only, without arguments or results. A successful `XcodeListWindows` call
+confirms Xcode is responding. Match the full project path before using its tab.
 
 [Diagnose a connection](troubleshooting.md) · [Back to XCTower](../README.md)

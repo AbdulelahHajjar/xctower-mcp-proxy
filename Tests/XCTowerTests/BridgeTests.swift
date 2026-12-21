@@ -24,13 +24,31 @@ struct BridgeTests {
         shim.bridgeStdin = output.fileHandleForWriting
     }
 
-    @Test func parallelSessionsGetWindowGuidanceWithoutLeaseCommands() throws {
-        shim.handleAgentLine(#"{"id":1,"method":"initialize"}"#)
+    @Test(arguments: ["codex", "another"], [false, true])
+    func handshakeExplainsToolDiscovery(client: String, requiresLease: Bool) throws {
+        let server = Shim(
+            directory: home.url,
+            lease: home.lease(),
+            requiresLease: requiresLease,
+            emit: { [responses] line in responses.lines.append(line) }
+        )
+        server.handleAgentLine(
+            #"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"\#(client)"}}}"#
+        )
         let response = try #require(responses.lines.first.flatMap(decode))
         let result = try #require(response["result"] as? [String: Any])
+        let capabilities = try #require(result["capabilities"] as? [String: Any])
+        #expect((capabilities["tools"] as? [String: Bool])?["listChanged"] == true)
         let instructions = try #require(result["instructions"] as? String)
+        #expect(instructions.contains("empty tool list"))
+        #expect(instructions.contains("Xcode is closed"))
+        #expect(instructions.contains("refresh the list"))
+        #expect(instructions.contains("live connection"))
+        #expect(instructions.contains("cached") == (client == "codex"))
+        #expect(instructions.contains("Codex") == (client == "codex"))
+        #expect(instructions.contains(".xcworkspace"))
         #expect(instructions.contains(XCTower.windowGuidance))
-        #expect(instructions.contains("--pid") == false)
+        #expect(instructions.contains("--pid") == requiresLease)
     }
 
     @Test func opaqueIDsAndCancellation() throws {

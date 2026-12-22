@@ -1,12 +1,13 @@
 import Core
 import Foundation
 
-/// Keep the authenticated channel alive from lock acquisition through discovery.
+/// Pin the helper for the duration of one bridge startup or project handoff.
 @MainActor
 final class ApprovalConnection {
     private let connection: NSXPCConnection
     private let path: String
     private var pending: ((ApprovalStatus) -> Void)?
+    private var workspaceReply: ((Result<WorkspaceStatus, Failure>) -> Void)?
     private var timeout: DispatchSourceTimer?
     var interrupted: (() -> Void)?
 
@@ -56,8 +57,7 @@ final class ApprovalConnection {
         ) { [weak self] raw in
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                guard connection.effectiveUserIdentifier == getuid(),
-                      XcodeMCP.executablePath(connection.processIdentifier) == path else {
+                guard verified else {
                     return respond(.unavailable)
                 }
                 respond(ApprovalStatus(rawValue: raw) ?? .unavailable)
@@ -72,8 +72,12 @@ final class ApprovalConnection {
         }
         let client = try ApprovalConnection(home: home, installation: install)
         defer { client.close() }
+        return try client.check(tick: tick)
+    }
+
+    func check(tick: () throws -> Void = {}) rethrows -> ApprovalStatus {
         var status: ApprovalStatus?
-        client.prepare(nil) { status = $0 }
+        prepare(nil) { status = $0 }
         let deadline = Date(timeIntervalSinceNow: 16)
         while status == nil && Date() < deadline {
             try tick()
@@ -82,7 +86,36 @@ final class ApprovalConnection {
         return status ?? .unavailable
     }
 
+    /// Use only after a successful revision and peer check on this same connection.
+    func handoff(opening: String?) throws -> WorkspaceStatus {
+        guard verified, workspaceReply == nil else { throw Failure(ApprovalStatus.unavailable.message) }
+        var response: Result<WorkspaceStatus, Failure>?
+        workspaceReply = { response = $0 }
+        defer { workspaceReply = nil }
+        let deadline = ProcessInfo.processInfo.systemUptime + 10
+        let proxy = connection.remoteObjectProxyWithErrorHandler { @Sendable [weak self] _ in
+            DispatchQueue.main.async { self?.failHandoff() }
+        }
+        guard let service = proxy as? ApprovalService else { throw Failure(ApprovalStatus.unavailable.message) }
+        service.handoff(ApprovalInstallation.revision, opening: opening, deadline: deadline) { [weak self] value, problem in
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                guard verified, let value, let status = WorkspaceStatus(rawValue: value), problem == nil else {
+                    workspaceReply?(.failure(Failure(problem ?? ApprovalStatus.unavailable.message)))
+                    return
+                }
+                workspaceReply?(.success(status))
+            }
+        }
+        while response == nil && ProcessInfo.processInfo.systemUptime < deadline {
+            _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+        }
+        guard let response else { throw Failure("The helper timed out. Check the Xcode windows before retrying.") }
+        return try response.get()
+    }
+
     func close() {
+        workspaceReply = nil
         pending = nil
         interrupted = nil
         timeout?.cancel()
@@ -96,7 +129,17 @@ final class ApprovalConnection {
 // MARK: - Private
 
 private extension ApprovalConnection {
+    var verified: Bool {
+        connection.effectiveUserIdentifier == getuid() &&
+            XcodeMCP.executablePath(connection.processIdentifier) == path
+    }
+
+    func failHandoff() {
+        workspaceReply?(.failure(Failure("Lost contact with the helper. Check Xcode before retrying.")))
+    }
+
     func disconnected() {
+        failHandoff()
         if pending != nil { respond(.unavailable) }
         else { interrupted?() }
     }

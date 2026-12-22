@@ -21,7 +21,7 @@ struct XCTower {
     static let windowGuidance = """
     Call XcodeListWindows before the first project tool, including XcodeLS or XcodeGlob. Wait for the result, \
     match workspacePath to the full project or workspace path, then pass that row’s tabIdentifier. \
-    If no path matches, stop project work. List again after reconnecting or switching windows.
+    If still opening, wait and list again for up to two minutes. Without an exact match, stop project work. List again after reconnecting or switching windows.
     """
 
     static let usage = """
@@ -141,8 +141,7 @@ struct XCTower {
                 print("Xcode is held by pid \(pid).")
             default:
                 let project = URL(fileURLWithPath: args[0]).standardizedFileURL.resolvingSymlinksInPath()
-                try ProjectHandoff(directory: directory, lease: lease).take(project)
-                print("Xcode is yours, with \(project.path) open.")
+                print(try ProjectHandoff(directory: directory, lease: lease).take(project))
                 print(Self.windowGuidance)
                 print("Release with \(Self.command) release --pid \(pid)")
             }

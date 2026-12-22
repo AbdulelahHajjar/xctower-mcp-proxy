@@ -6,7 +6,7 @@ import Security
 package struct ApprovalInstallation: Codable, Equatable, Sendable {
     package static let label = "io.github.sevenbitstools.xctower.approver"
     package static let identifier = "io.github.sevenbitstools.xctower"
-    package static let revision = 7
+    package static let revision = 8
 
     package let entry: String
     package let cellar: String?

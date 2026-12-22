@@ -1,15 +1,16 @@
 import Core
 import Foundation
 
+@MainActor
 struct ProjectHandoff {
     let directory: URL
     let lease: Lease
-    var windows: () throws -> [ProjectWindow] = XcodeEvents().windows
-    var close: ([ProjectWindow], Lease) throws -> Void = XcodeEvents().close
-    var open: (URL) throws -> Process? = XcodeEvents().openProject
+    var observe: ((String?) throws -> WorkspaceStatus)?
+    var open: (URL) throws -> Process? = XcodeLauncher().openProject
     var timeout: TimeInterval = 120
 
-    func take(_ project: URL) throws {
+    @discardableResult
+    func take(_ project: URL) throws -> String {
         var isDirectory: ObjCBool = false
         guard ["xcodeproj", "xcworkspace"].contains(project.pathExtension),
               project.path.contains("\n") == false,
@@ -18,8 +19,9 @@ struct ProjectHandoff {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try lease.acquire(wait: 86_400)
         do {
-            try withFileLock(directory.appendingPathComponent("window.lock")) {
-                try handoff(project)
+            let turn = try lease.currentTurn()
+            return try withFileLock(directory.appendingPathComponent("window.lock")) {
+                try handoff(project, turn: turn)
             }
         } catch {
             let retained = try lease.status()?.pid == lease.pid
@@ -30,30 +32,14 @@ struct ProjectHandoff {
 
     // MARK: - Private
 
-    private func handoff(_ project: URL) throws {
-        let record = directory.appendingPathComponent("window")
-        let before = try windows()
-        try lease.asOwner {}
-        let previous: [ProjectWindow]
-        do {
-            previous = try String(contentsOf: record, encoding: .utf8)
-                .split(separator: "\n")
-                .map(ProjectWindow.init(record:))
-        } catch CocoaError.fileReadNoSuchFile {
-            previous = []
+    private func handoff(_ project: URL, turn: TimeInterval) throws -> String {
+        let helper = try connect()
+        defer { helper?.close() }
+        let update = observe ?? helper.map { client in { try client.handoff(opening: $0) } }
+        if let update {
+            guard try update(project.path) == .prepared else { throw Failure("Cannot begin the Xcode handoff.") }
         }
-        if let last = previous.first, last.path != project.path {
-            let visible = before.filter { $0.path == last.path }
-            if visible.isEmpty == false, Set(visible).isSubset(of: Set(previous)),
-               Set(try windows().filter { $0.path == last.path }) == Set(visible) {
-                try lease.asOwner {}
-                try close(visible, lease)
-                try wait("Xcode didn't close \(last.path).") {
-                    try windows().allSatisfy { $0.path != last.path }
-                }
-            }
-        }
-        if let task = try lease.asOwner({ try open(project) }) {
+        if let task = try lease.asOwner(since: turn, { try open(project) }) {
             let deadline = ProcessInfo.processInfo.systemUptime + 15
             while task.isRunning {
                 if ProcessInfo.processInfo.systemUptime >= deadline {
@@ -64,27 +50,42 @@ struct ProjectHandoff {
             }
             guard task.terminationStatus == 0 else { throw Failure("Could not open \(project.path).") }
         }
-        try wait("Xcode didn't open \(project.path). Check the project window and any approval prompt.") {
-            let opened = try windows().filter { $0.path == project.path }
-            guard opened.isEmpty == false else { return false }
-            if let pid = before.first?.pid, opened.contains(where: { $0.pid != pid }) {
-                throw Failure("Xcode changed during the handoff. Left the resulting windows unclaimed.")
-            }
-            if before.contains(where: { $0.path == project.path }) == false {
-                let lines = opened.map(\.description).joined(separator: "\n") + "\n"
-                try lines.write(to: record, atomically: true, encoding: .utf8)
-            }
-            return true
+        try lease.asOwner(since: turn) { try XCTowerSignal.projectOpened.post(in: directory) }
+        guard let update else {
+            return "Xcode is yours. Requested \(project.path). Auto Approve is off, so existing windows stay open."
         }
-        try lease.asOwner { try XCTowerSignal.projectOpened.post(in: directory) }
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        let opened = "Xcode is yours, with \(project.path) open."
+        repeat {
+            // An update can press Close. Serialize it with release and forced transfers.
+            let status = try lease.asOwner(since: turn) { try update(nil) }
+            switch status {
+            case .open: return opened
+            case .unclaimed: return opened + " This window won’t be closed automatically."
+            case .keptPrevious: return opened + " XCTower couldn’t safely close the previous window."
+            case .prepared: throw Failure("Unexpected response from the Xcode helper.")
+            case .opening, .closing:
+                guard ProcessInfo.processInfo.systemUptime < deadline else {
+                    if status == .closing {
+                        throw Failure("Close unconfirmed. Check the previous window for a save or running-task prompt.")
+                    }
+                    throw Failure("Cannot confirm \(project.path) in Xcode. Check the window and any approval prompt.")
+                }
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+        } while true
     }
 
-    private func wait(_ problem: String, until done: () throws -> Bool) throws {
-        let deadline = ProcessInfo.processInfo.systemUptime + timeout
-        repeat {
-            if try done() { return }
-            Thread.sleep(forTimeInterval: 0.25)
-        } while ProcessInfo.processInfo.systemUptime < deadline
-        throw Failure(problem)
+    private func connect() throws -> ApprovalConnection? {
+        let home = directory.deletingLastPathComponent()
+        guard let installation = try ApprovalInstallation.load(in: directory) else {
+            if try InstallTransaction.inode(ApprovalInstallation.agent(in: home)) != nil {
+                throw Failure(ApprovalStatus.untrusted.message)
+            }
+            return nil
+        }
+        let client = try ApprovalConnection(home: home, installation: installation)
+        try client.check().requireReady(home: home)
+        return client
     }
 }

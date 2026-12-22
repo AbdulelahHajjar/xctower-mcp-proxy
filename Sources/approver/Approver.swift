@@ -15,6 +15,7 @@ package final class Approver {
     private var requesterExit: DispatchSourceProcess?
     private var pendingRetry: Task<Void, Never>?
     private var session = ApprovalSession()
+    var workspaces = WorkspaceHandoff()
     private var target: pid_t?
     private var lastAccess: Bool?
     private var lastBlocked: String?
@@ -118,6 +119,7 @@ private extension Approver {
         switch event {
         case .changed(let state):
             detach()
+            workspaces.reset()
             session.observe(state)
             target = nil
             lastBlocked = nil
@@ -160,7 +162,10 @@ private extension Approver {
                 )
             }
         }
-        if access == false { detach() }
+        if access == false {
+            workspaces.reset()
+            detach()
+        }
         return access
     }
 

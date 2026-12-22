@@ -6,7 +6,5 @@
     <string>io.github.sevenbitstools.xctower</string>
     <key>CFBundleName</key>
     <string>XCTower</string>
-    <key>NSAppleEventsUsageDescription</key>
-    <string>XCTower checks project windows and closes only projects opened for an agent.</string>
 </dict>
 </plist>

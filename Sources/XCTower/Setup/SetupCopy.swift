@@ -3,7 +3,8 @@ enum SetupCopy {
         var lines = [
             "🪄 Enable XCTower Auto Approve?", "",
             "Xcode can ask you to click Allow when a session connects.",
-            "Auto Approve declines expired XCTower requests for you.", "",
+            "Auto Approve declines expired XCTower requests for you.",
+            "On handoff it can close a window XCTower opened.", "",
             "💭 Why you might need this",
             "If you step away and your session reconnects, it can keep",
             "working without waiting for you to click Allow.", "",

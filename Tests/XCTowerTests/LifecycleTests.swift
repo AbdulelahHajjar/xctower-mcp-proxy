@@ -123,8 +123,6 @@ struct LifecycleTests {
         let handoff = ProjectHandoff(
             directory: home.url,
             lease: home.lease(),
-            windows: { [ProjectWindow(pid: 21, id: 12, path: project.path)] },
-            close: { _, _ in Issue.record("Unexpected window close") },
             open: { _ in nil }
         )
         try handoff.take(project)

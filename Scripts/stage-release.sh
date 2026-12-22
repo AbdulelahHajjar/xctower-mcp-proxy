@@ -30,8 +30,7 @@ lipo "$helper" -verify_arch x86_64
 lipo "$binary" -verify_arch arm64
 lipo "$binary" -verify_arch x86_64
 identifier=io.github.sevenbitstools.xctower
-codesign --force --sign "$identity" "$timestamp" --identifier "$identifier" --options runtime \
-    --entitlements Resources/Release.entitlements "$binary"
+codesign --force --sign "$identity" "$timestamp" --identifier "$identifier" --options runtime "$binary"
 requirement="identifier \"$identifier\""
 if [[ $identity != - ]]; then
     developer="anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf = H\"$identity\""
@@ -43,9 +42,12 @@ codesign --verify --strict --all-architectures "-R=${requirement/$identifier/$id
 for arch in arm64 x86_64; do
     for file in "$binary" "$helper"; do
         otool -arch "$arch" -l "$file" | awk '$1 == "minos" { print $2 }' | grep -qx '26[.]0'
+        entitlements=$(codesign -d --arch "$arch" --entitlements - --xml "$file")
+        if [[ "$entitlements" == *com.apple.security.automation.apple-events* ]]; then
+            echo "Unexpected Automation entitlement in $file" >&2
+            exit 1
+        fi
     done
-    codesign -d --arch "$arch" --entitlements - --xml "$binary" | \
-        plutil -extract com\\.apple\\.security\\.automation\\.apple-events raw - | grep -qx true
 done
 
 image="$work/XCTower.dmg"

@@ -5,7 +5,7 @@ struct ProjectHandoff {
     let directory: URL
     let lease: Lease
     var windows: () throws -> [ProjectWindow] = XcodeEvents().windows
-    var close: (ProjectWindow, Lease) throws -> Void = XcodeEvents().close
+    var close: ([ProjectWindow], Lease) throws -> Void = XcodeEvents().close
     var open: (URL) throws -> Process? = XcodeEvents().openProject
     var timeout: TimeInterval = 120
 
@@ -44,14 +44,12 @@ struct ProjectHandoff {
         }
         if let last = previous.first, last.path != project.path {
             let visible = before.filter { $0.path == last.path }
-            if let target = visible.first, Set(visible).isSubset(of: Set(previous)) {
-                let confirmed = try windows().filter { $0.path == last.path }
-                if Set(confirmed) == Set(visible) {
-                    try lease.asOwner {}
-                    try close(target, lease)
-                    try wait("Xcode didn't close \(last.path).") {
-                        try windows().allSatisfy { $0.path != last.path }
-                    }
+            if visible.isEmpty == false, Set(visible).isSubset(of: Set(previous)),
+               Set(try windows().filter { $0.path == last.path }) == Set(visible) {
+                try lease.asOwner {}
+                try close(visible, lease)
+                try wait("Xcode didn't close \(last.path).") {
+                    try windows().allSatisfy { $0.path != last.path }
                 }
             }
         }

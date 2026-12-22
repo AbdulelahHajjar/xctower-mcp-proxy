@@ -13,6 +13,17 @@ without running interactive Claude Code or Codex sessions.
 - **Permissions** · First-time grants in a [fresh login](testing.md#check-a-fresh-login) and revoking Accessibility during a connection.
 - **Recovery** · Sleep and wake, restarting Xcode during a lease, and handing off a project with multiple windows or unsaved edits.
 
+## Workspace windows
+
+On Xcode 27.2 a read-only check found two window IDs and one workspace. Asking for the
+document path of the other window by ID returned Apple event error `-1728`. The workspace
+query returned the same project path as `XcodeListWindows`. A lookup for an absent ID
+returned an empty list.
+
+Tests simulate windows closing during a listing, same-named projects in different folders
+and missing or ambiguous paths. We haven't repeated a live project switch with this query
+or verified it on other Xcode versions.
+
 ## Setup and doctor
 
 - **Xcode identity** · The Apple Developer download passed both installed and running checks.

@@ -8,32 +8,33 @@ struct XcodeEvents {
 
     func windows() throws -> [ProjectWindow] {
         guard let pid = try instance() else { return [] }
-        var ordinal = code("all ")
-        guard let all = Descriptor(descriptorType: code("abso"), bytes: &ordinal, length: 4) else {
+        return try workspaceWindows(pid: pid) { try get($0, pid: pid) }
+    }
+
+    /// Xcode can report "no such object" for the document of a non-workspace window.
+    /// Select workspace windows in Xcode and keep each path tied to its ID across reordering.
+    func workspaceWindows(pid: pid_t, read: (Descriptor) throws -> Descriptor) throws -> [ProjectWindow] {
+        guard let window = Descriptor(descriptorType: typeObjectBeingExamined, bytes: nil, length: 0) else {
             throw Failure("Could not construct the window selector.")
         }
-        let collection = try object("cwin", form: "indx", selection: all)
-        let ids = try get(property("ID  ", of: collection), pid: pid)
+        let documentClass = try property("pcls", of: property("docu", of: window))
+        let workspaces = try windows(where: documentClass, equals: Descriptor(typeCode: code("wksd")))
+        let ids = try read(property("ID  ", of: workspaces))
         guard ids.descriptorType == code("list") else { throw Failure("Invalid Xcode window list.") }
         var result = [ProjectWindow]()
         for offset in 0..<ids.numberOfItems {
             guard let id = ids.atIndex(offset + 1)?.int32Value, id != 0 else {
                 throw Failure("Xcode returned an invalid window ID.")
             }
-            let document = try document(id)
-            let resolved: String?
-            do {
-                resolved = try path(of: document, pid: pid)
-            } catch Error.missingObject {
-                // Close can remove a window after enumeration but before its document is read.
-                let current = try get(property("ID  ", of: collection), pid: pid)
-                guard current.descriptorType == code("list"),
-                      (0..<current.numberOfItems).allSatisfy({ current.atIndex($0 + 1)?.int32Value != id })
-                else { throw Failure("Xcode did not return the document for a visible window.") }
-                continue
+            let matching = try windows(where: property("ID  ", of: window), equals: Descriptor(int32: id))
+            let paths = try read(property("ppth", of: property("docu", of: matching)))
+            guard paths.descriptorType == code("list") else { throw Failure("Invalid Xcode window path list.") }
+            // A window closed after enumeration has no match. A missing path in a match is an error.
+            if paths.numberOfItems == 0 { continue }
+            guard paths.numberOfItems == 1, let value = paths.atIndex(1) else {
+                throw Failure("Xcode did not identify a unique workspace for window \(id).")
             }
-            guard let path = resolved else { continue }
-            result.append(ProjectWindow(pid: pid, id: id, path: path))
+            result.append(ProjectWindow(pid: pid, id: id, path: try projectPath(value)))
         }
         return result
     }
@@ -67,12 +68,9 @@ struct XcodeEvents {
         return task
     }
 
-    func close(_ window: ProjectWindow, lease: Lease) throws {
-        let original = try windows().filter { $0.path == window.path }
+    func close(_ original: [ProjectWindow], lease: Lease) throws {
+        guard let window = original.first else { throw Failure("No workspace window to close.") }
         let target = try document(window.id)
-        guard original.contains(window), try path(of: target, pid: window.pid) == window.path else {
-            throw Failure("The previous workspace changed. Left it open.")
-        }
         let commands: [(StaticString, StaticString)] = [("xcod", "stop"), ("core", "clos")]
         for (suite, action) in commands {
             if code(action) == code("clos") {
@@ -83,9 +81,11 @@ struct XcodeEvents {
                     }
                     Thread.sleep(forTimeInterval: 0.2)
                 }
-                guard Set(try windows().filter { $0.path == window.path }) == Set(original) else {
-                    throw Failure("The prior workspace gained or lost a window. Left it open.")
-                }
+            }
+            let current = try windows().filter { $0.path == window.path }
+            guard Set(current) == Set(original),
+                  try projectPath(get(property("ppth", of: target), pid: window.pid)) == window.path else {
+                throw Failure("The previous workspace changed. Left it open.")
             }
             let event = event(suite, action, pid: window.pid)
             event.setParam(target, forKeyword: code("----"))
@@ -150,16 +150,22 @@ struct XcodeEvents {
         try object("prop", form: "prop", selection: Descriptor(typeCode: code(name)), container: container)
     }
 
+    private func windows(where property: Descriptor, equals value: Descriptor) throws -> Descriptor {
+        let comparison = Descriptor.record()
+        comparison.setDescriptor(Descriptor(enumCode: code("=   ")), forKeyword: code("relo"))
+        comparison.setDescriptor(property, forKeyword: code("obj1"))
+        comparison.setDescriptor(value, forKeyword: code("obj2"))
+        guard let test = comparison.coerce(toDescriptorType: typeCompDescriptor) else {
+            throw Failure("Cannot encode the Xcode window comparison.")
+        }
+        return try object("cwin", form: "test", selection: test)
+    }
+
     private func document(_ id: Int32) throws -> Descriptor {
         try property("docu", of: object("cwin", form: "ID  ", selection: Descriptor(int32: id)))
     }
 
-    private func path(of document: Descriptor, pid: pid_t) throws -> String? {
-        let documentValue = try get(document, pid: pid)
-        if documentValue.descriptorType == code("msng") || documentValue.typeCodeValue == code("msng") {
-            return nil
-        }
-        let value = try get(property("ppth", of: document), pid: pid)
+    private func projectPath(_ value: Descriptor) throws -> String {
         guard let path = value.stringValue, path.hasPrefix("/") else {
             throw Failure("Xcode returned a window without a valid project path.")
         }
@@ -172,7 +178,6 @@ struct XcodeEvents {
         let reply = try request.sendEvent(options: [.waitForReply, .neverInteract], timeout: 10)
         if let error = reply.paramDescriptor(forKeyword: code("errn"))?.int32Value, error != 0 {
             if absentActionAllowed && error == errAENoSuchObject { return Descriptor(typeCode: code("msng")) }
-            if error == errAENoSuchObject { throw Error.missingObject }
             let reason = reply.paramDescriptor(forKeyword: code("errs"))?.stringValue ?? "Apple event failed"
             throw Failure("Xcode: \(reason) (\(error))")
         }
@@ -180,9 +185,5 @@ struct XcodeEvents {
             throw Failure("Xcode did not return a window description.")
         }
         return value
-    }
-
-    private enum Error: Swift.Error {
-        case missingObject
     }
 }

@@ -26,7 +26,7 @@ struct HandoffTests {
             directory: home.url,
             lease: home.lease(),
             windows: { visible },
-            close: { window, _ in visible.removeAll { $0.path == window.path } },
+            close: { windows, _ in visible.removeAll { $0.path == windows.first?.path } },
             open: { path in
                 if visible.contains(where: { $0.path == path.path }) == false {
                     visible.append(ProjectWindow(pid: 11, id: nextID, path: path.path))
@@ -46,6 +46,40 @@ struct HandoffTests {
         try handoff.take(user)
         try handoff.take(b)
         #expect(visible.contains(mine))
+    }
+
+    @Test(arguments: [true, false])
+    func onlyConfirmedWindowIDsReachClose(_ addedWindow: Bool) throws {
+        let home = try TestHome()
+        let a = try home.project("a")
+        let b = try home.project("b")
+        let original = [1, 2].map { ProjectWindow(pid: 11, id: $0, path: a.path) }
+        let record = original.map(\.description).joined(separator: "\n")
+        try record.write(to: home.url.appendingPathComponent("window"), atomically: true, encoding: .utf8)
+        var visible = original
+        var closed = [ProjectWindow]()
+        let handoff = ProjectHandoff(
+            directory: home.url,
+            lease: home.lease(),
+            windows: {
+                let listing = visible
+                if addedWindow && visible == original {
+                    visible.append(ProjectWindow(pid: 11, id: 3, path: a.path))
+                }
+                return listing
+            },
+            close: { windows, _ in
+                closed = windows
+                visible.removeAll { $0.path == a.path }
+            },
+            open: { project in
+                visible.append(ProjectWindow(pid: 11, id: 4, path: project.path))
+                return nil
+            }
+        )
+        try handoff.take(b)
+        #expect(closed == (addedWindow ? [] : original))
+        #expect(visible.count == (addedWindow ? 4 : 1))
     }
 
     @Test(arguments: [true, false])

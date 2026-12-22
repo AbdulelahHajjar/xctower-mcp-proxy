@@ -9,7 +9,7 @@ lifetime gets fresh observers, even when macOS reuses a process ID.
 - **Server** · When one Xcode instance is ready, `serve` starts a bridge through the
   [startup lock](troubleshooting.md#startup-lock). Multiple instances block automatic selection.
 - **Discovery** · Each bridge sends one initialization sequence and one discovery request.
-  A verified handoff during startup can trigger one new attempt after a definitive failure.
+  An accepted open request during startup can trigger one new attempt after a definitive failure.
   An unanswered request stays in place.
 - **Recovery** · Activation, wake, a handoff, a tool call or a list refresh after failure
   can restart discovery. The call that encountered a disconnect returns an error.
@@ -17,7 +17,9 @@ lifetime gets fresh observers, even when macOS reuses a process ID.
   current windows at attachment, activation, wake and a connection signal. While a recognized
   XCTower request is visible it watches for the requester to exit, even if focus never changes.
 
-There’s no periodic scan. Opening a project from Welcome while Xcode stays active may produce
+There’s no periodic scan while idle. During a handoff, the CLI asks the attached helper
+to check the windows until the handoff completes or times out.
+Opening a project from Welcome while Xcode stays active may produce
 no activation. If the server stays offline, focus the project and request a fresh tool list.
 A missed event or an incomplete dialog can leave a prompt open.
 

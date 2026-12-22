@@ -5,6 +5,11 @@ Xcode can ask you to click **Allow** when an agent connects. The optional
 for trusted executables. It also declines [expired XCTower requests](#expired-requests).
 It starts when attached and at each login.
 
+When you use [Serialize](serialize.md#what-happens-to-the-previous-project), the same
+helper can close the previous agent’s window during a handoff. Only the enrolled XCTower
+installation can request a handoff. Additional trusted paths grant no window control.
+The helper leaves save and running-task prompts to you.
+
 > [!IMPORTANT]
 > Accessibility grants broader control than the helper uses. Every client using the
 > trusted installation shares approval, including after updates. Keep manual approval

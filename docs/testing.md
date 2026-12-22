@@ -40,7 +40,8 @@ macOS, Xcode, both client versions and install method. Use disposable projects o
 3. [Enable Auto Approve](xcode-trust.md#enable-the-helper). Confirm Accessibility is required
    and the helper reports ready after you grant it. Reconnect and check for a live reply.
 4. [Enable Serialize](serialize.md). Have each session read a unique file in its own project.
-   Record any Automation prompt and check the lease is free after both sessions release it.
+   Verify that macOS never requests Automation and the lease is free after both sessions
+   release it. Repeat with manual approval and confirm both projects stay open.
 5. Log out and back in. Check the helper, upgrade and repeat both connections and the handoff.
    Record any new grants. [Remove the helper](xcode-trust.md#update-or-remove-the-helper)
    and revoke its grant before removing the CLI.
@@ -81,6 +82,18 @@ Set hard deadlines. **Stop** on a wrong project, unexpected press, duplicate act
 missing reply or lost window. Close only test clients and windows. Confirm the lease is
 free, original windows remain, test processes have exited and a fresh listing succeeds.
 
+### Check workspace handoffs
+
+1. Open one project manually. Give two disposable projects in separate directories the
+   same name. Include a workspace and a source file with the same name in both projects.
+2. With Auto Approve attached, take the first project and select its source file.
+   Switch to the second project and confirm the exact paths in `XcodeListWindows`.
+   Only the previous agent window should disappear. Repeat with the workspace.
+3. Manually close and reopen the previous project before the next switch. Check that
+   the replacement survives. Repeat after restarting the helper and with an extra window.
+4. Trigger a save or stop prompt in a disposable project. Check that the helper never
+   answers it and an unconfirmed close doesn’t report success.
+
 ### Check expired requests
 
 1. With the helper enrolled, pause a disposable client during startup and let Xcode show
@@ -105,7 +118,7 @@ The current attachment flow signs the helper locally. Verify a distribution-sign
 update path before publishing.
 
 1. Run `Scripts/stage-release.sh --verify`. It stages ad hoc universal binaries, checks
-   signatures and the Apple Events entitlement, verifies the disk image, tests two installs
+   signatures, rejects the Automation entitlement, verifies the disk image, tests two installs
    in a disposable home and discards the image.
 2. For a candidate, substitute a Developer ID Application certificate’s SHA-1 fingerprint in
    `Scripts/stage-release.sh --sign FINGERPRINT`. The script checks the certificate type,
@@ -117,7 +130,7 @@ update path before publishing.
    Local and Apple Development identities don’t qualify for [Developer ID distribution](https://developer.apple.com/documentation/security/resolving-common-notarization-issues).
 5. Test a quarantined download on another Mac. Mount the image and run
    `"/Volumes/XCTower/xctower" install`. Test two different signed versions through the
-   intended launchers. Check Gatekeeper, signatures, Accessibility, Automation, a fresh
+   intended launchers. Check Gatekeeper, signatures, Accessibility, absence of Automation prompts, a fresh
    prompt, automatic approval, a live reply and a project handoff after upgrade.
 
 [Verify event delivery](events.md#verify-event-delivery) · [Results](reliability.md)

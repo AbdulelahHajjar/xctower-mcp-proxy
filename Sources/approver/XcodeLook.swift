@@ -79,11 +79,7 @@ struct XcodeLook {
         try visit(window, depth: 0)
         return all
     }
-}
 
-// MARK: - Private
-
-private extension XcodeLook {
     static func read(_ element: AXUIElement, _ attribute: String, optional: Bool = false) throws -> CFTypeRef? {
         var value: CFTypeRef?
         let result = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
@@ -91,7 +87,11 @@ private extension XcodeLook {
         guard result == .success else { throw Error("Cannot read \(attribute) (AX \(result.rawValue)).", status: result) }
         return value
     }
+}
 
+// MARK: - Private
+
+private extension XcodeLook {
     // WindowServer is diagnostic only. It cannot identify or approve a trust request.
     static func visibleWindows(pid: pid_t) -> [CGWindowID] {
         let info = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]

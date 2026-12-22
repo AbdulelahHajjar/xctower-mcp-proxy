@@ -544,7 +544,7 @@ final class Shim {
             project = """
                 For project work, run `\(command) take <project> --pid \(lease.pid)` in your shell even \
                 with no tools listed. Replace <project> with the .xcodeproj or .xcworkspace path. \
-                This waits for your turn and opens the project. Continue only on success.
+                This waits for your turn and requests the project. Continue only on success.
 
                 \(XCTower.windowGuidance) When finished, even on error, run \
                 `\(command) release --pid \(lease.pid)`. Each new MCP session has its own take command and server PID.

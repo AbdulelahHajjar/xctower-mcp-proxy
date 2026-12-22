@@ -15,14 +15,21 @@ without running interactive Claude Code or Codex sessions.
 
 ## Workspace windows
 
-On Xcode 27.2 a read-only check found two window IDs and one workspace. Asking for the
-document path of the other window by ID returned Apple event error `-1728`. The workspace
-query returned the same project path as `XcodeListWindows`. A lookup for an absent ID
-returned an empty list.
+On Xcode 27.2, two projects with the same name and a workspace each exposed a full path
+on the workspace pane. Selecting a Swift file changed the window’s document URL to the
+file. The pane still identified the project. A background Close press removed just its
+target from `XcodeListWindows`.
 
-Tests simulate windows closing during a listing, same-named projects in different folders
-and missing or ambiguous paths. We haven't repeated a live project switch with this query
-or verified it on other Xcode versions.
+A local trial used disposable projects, an isolated home and an anonymous XPC listener
+with the handoff client and helper in one signed test executable. Four takes preserved a
+pre-existing project, closed the two newly opened windows on subsequent switches and
+left the unrelated workspace open. A separate CLI trial with no attached helper opened
+each project and left existing windows alone.
+
+The tests simulate replaced windows, changed buttons, incomplete listings, helper and
+Xcode restarts, a prompt after Close and an uncertain press. The workspace pane’s
+identifier and path format are Xcode-specific. Other versions, a fresh account with the
+installed LaunchAgent, live save prompts and running schemes still need verification.
 
 ## Setup and doctor
 

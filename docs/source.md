@@ -54,9 +54,8 @@ separately in System Settings.
 
 ## Local development signing
 
-With ad hoc signing, a rebuild can make macOS ask again for Automation access.
 `swift setup.swift --self-sign` gives the CLI a stable local identity without an Apple account
-or paid membership. The helper has its own identity and needs a separate Accessibility grant.
+or paid membership. The helper has its own identity and needs Accessibility access.
 
 **Build only source you trust.** New builds can inherit earlier permissions. Local signing
 leaves system trust settings unchanged and grants no permissions by itself.

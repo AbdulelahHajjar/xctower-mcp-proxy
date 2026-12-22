@@ -1,11 +1,13 @@
+import Core
 import Foundation
 import Testing
 @testable import XCTower
 
+@MainActor
 struct HandoffTests {
     @Test func openDoesNotRedirectXcodeIntoTheTestHome() throws {
         let home = try TestHome()
-        let environment = try XcodeEvents.launchEnvironment(
+        let environment = try XcodeLauncher.launchEnvironment(
             from: ["HOME": home.url.path, "CFFIXED_USER_HOME": home.url.path, "PATH": "/usr/bin"]
         )
         #expect(environment["CFFIXED_USER_HOME"] == nil)
@@ -14,94 +16,65 @@ struct HandoffTests {
         #expect(environment["PATH"] == "/usr/bin")
     }
 
-    @Test func preserveUserWindowsAndRecheckOwnership() throws {
+    @Test func detachedDoesNotClaimSuccessOrTrustAnOldRecord() throws {
         let home = try TestHome()
-        let a = try home.project("a")
-        let b = try home.project("b")
-        let user = try home.project("mine")
-        let mine = ProjectWindow(pid: 11, id: 33, path: user.path)
-        var visible = [mine]
-        var nextID: Int32 = 100
+        let project = try home.project("Manual approval")
+        let record = home.url.appendingPathComponent("window")
+        try Data("obsolete".utf8).write(to: record)
+        var requested = [URL]()
         let handoff = ProjectHandoff(
             directory: home.url,
             lease: home.lease(),
-            windows: { visible },
-            close: { windows, _ in visible.removeAll { $0.path == windows.first?.path } },
-            open: { path in
-                if visible.contains(where: { $0.path == path.path }) == false {
-                    visible.append(ProjectWindow(pid: 11, id: nextID, path: path.path))
-                    nextID += 1
-                }
-                return nil
-            }
+            open: { requested.append($0); return nil }
         )
-        try handoff.take(a)
-        try handoff.take(a)
-        #expect(visible.count == 2)
-        try handoff.take(b)
-        #expect(visible.map(\.path) == [user.path, b.path])
-        visible.append(ProjectWindow(pid: 11, id: 300, path: b.path))
-        try handoff.take(a)
-        #expect(visible.filter { $0.path == b.path }.count == 2)
-        try handoff.take(user)
-        try handoff.take(b)
-        #expect(visible.contains(mine))
+        let message = try handoff.take(project)
+        #expect(requested == [project])
+        #expect(message.contains("Requested"))
+        #expect(message.contains("existing windows stay open"))
+        #expect(try home.lease().status()?.pid == getpid())
     }
 
-    @Test(arguments: [true, false])
-    func onlyConfirmedWindowIDsReachClose(_ addedWindow: Bool) throws {
+    @Test func waitsUntilTheHelperConfirmsBothWindows() throws {
         let home = try TestHome()
-        let a = try home.project("a")
-        let b = try home.project("b")
-        let original = [1, 2].map { ProjectWindow(pid: 11, id: $0, path: a.path) }
-        let record = original.map(\.description).joined(separator: "\n")
-        try record.write(to: home.url.appendingPathComponent("window"), atomically: true, encoding: .utf8)
-        var visible = original
-        var closed = [ProjectWindow]()
+        let project = try home.project("Shared")
+        var requested = false
+        var steps: [WorkspaceStatus] = [.opening, .closing, .open]
         let handoff = ProjectHandoff(
             directory: home.url,
             lease: home.lease(),
-            windows: {
-                let listing = visible
-                if addedWindow && visible == original {
-                    visible.append(ProjectWindow(pid: 11, id: 3, path: a.path))
+            observe: { path in
+                if let path {
+                    #expect(path == project.path)
+                    #expect(requested == false)
+                    return .prepared
                 }
-                return listing
+                #expect(requested)
+                return try #require(steps.isEmpty ? nil : steps.removeFirst())
             },
-            close: { windows, _ in
-                closed = windows
-                visible.removeAll { $0.path == a.path }
-            },
-            open: { project in
-                visible.append(ProjectWindow(pid: 11, id: 4, path: project.path))
-                return nil
-            }
+            open: { _ in requested = true; return nil }
         )
-        try handoff.take(b)
-        #expect(closed == (addedWindow ? [] : original))
-        #expect(visible.count == (addedWindow ? 4 : 1))
+        #expect(try handoff.take(project).contains("open."))
+        #expect(steps.isEmpty)
     }
 
-    @Test(arguments: [true, false])
-    func changedWindowIsNeverClosed(_ restart: Bool) throws {
+    @Test(arguments: [WorkspaceStatus.opening, .closing])
+    func unconfirmedWindowsKeepTheLease(_ status: WorkspaceStatus) throws {
         let home = try TestHome()
-        let a = try home.project("a")
-        let b = try home.project("b")
-        var visible = [ProjectWindow]()
         let handoff = ProjectHandoff(
             directory: home.url,
             lease: home.lease(),
-            windows: { visible },
-            close: { _, _ in Issue.record("Closed a user-owned window") },
-            open: { path in
-                visible.append(ProjectWindow(pid: visible.first?.pid ?? 1, id: 7, path: path.path))
-                return nil
-            }
+            observe: { $0 == nil ? status : .prepared },
+            open: { _ in nil },
+            timeout: 0
         )
-        try handoff.take(a)
-        visible = [ProjectWindow(pid: restart ? 2 : 1, id: restart ? 7 : 8, path: a.path)]
-        try handoff.take(b)
-        #expect(visible.count == 2)
+        do {
+            try handoff.take(home.project("Pending"))
+            Issue.record("Reported an unverified window")
+        } catch {
+            #expect(error.localizedDescription.contains("You still hold Xcode"))
+            #expect(error.localizedDescription.contains("running-task") == (status == .closing))
+        }
+        #expect(try home.lease().status()?.pid == getpid())
     }
 
     @Test func transferAndFailedListing() throws {
@@ -111,43 +84,32 @@ struct HandoffTests {
         var handoff = ProjectHandoff(
             directory: home.url,
             lease: owner,
-            windows: { throw Failure("Xcode denied access") },
-            close: { _, _ in Issue.record("Unexpected close") },
+            observe: { _ in throw Failure("Xcode denied access") },
             open: { _ in Issue.record("Unexpected open"); return nil }
         )
         #expect(throws: Failure.self) { try handoff.take(a) }
         #expect(try owner.status()?.pid == getpid())
-        handoff.windows = {
+        handoff.observe = { _ in
             try home.lease(getppid()).acquire(wait: 0, force: true)
-            return []
+            return .prepared
         }
         #expect(throws: Failure.self) { try handoff.take(a) }
         #expect(try owner.status()?.pid == getppid())
     }
 
-    @Test func transferAfterDispatchStillRecordsNewWindow() throws {
+    @Test func reacquiringUnderTheSamePIDDoesNotAuthorizeAnOldHandoff() throws {
         let home = try TestHome()
-        let a = try home.project("a")
-        var launched = false
-        var reads = 0
+        let owner = home.lease()
         let handoff = ProjectHandoff(
             directory: home.url,
-            lease: home.lease(),
-            windows: {
-                guard launched else { return [] }
-                reads += 1
-                if reads == 1 {
-                    try home.lease(getppid()).acquire(wait: 0, force: true)
-                    return []
-                }
-                return [ProjectWindow(pid: 42, id: 14, path: a.path)]
+            lease: owner,
+            observe: { _ in
+                try owner.release()
+                try owner.acquire(wait: 0)
+                return .prepared
             },
-            close: { _, _ in Issue.record("Unexpected close") },
-            open: { _ in launched = true; return nil },
-            timeout: 2
+            open: { _ in Issue.record("Opened under a later lease"); return nil }
         )
-        #expect(throws: Failure.self) { try handoff.take(a) }
-        #expect(try String(contentsOf: home.url.appendingPathComponent("window"), encoding: .utf8).contains(a.path))
-        #expect(try home.lease().status()?.pid == getppid())
+        #expect(throws: Failure.self) { try handoff.take(home.project("later")) }
     }
 }

@@ -26,8 +26,8 @@ extension SetupState {
         if let lease {
             lines += lease
                 ? ["🚦 XCTower Serialize · Take turns using Xcode",
-                   "A handoff may stop the previous run and close a project",
-                   "opened by XCTower. macOS may ask for Automation access."]
+                   "Auto Approve can close the previous agent’s window.",
+                   "Without it, existing windows stay open."]
                 : ["Turn off Serialize and let sessions work in parallel."]
             lines.append("Reconnect existing sessions after this change.")
         }

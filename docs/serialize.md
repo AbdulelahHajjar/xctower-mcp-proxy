@@ -21,10 +21,21 @@ XCTower gives each agent instructions and a server process ID (PID) through MCP.
 Agents that follow them handle the handoff automatically. No extra skill or `AGENTS.md` edit
 is needed. Allow the agent to run the take and release commands in its shell.
 
-> [!IMPORTANT]
-> Switching projects can require macOS Automation permission. XCTower may stop the active
-> scheme and close the previous agent’s project with saving enabled. It leaves manually opened
-> projects and windows that have changed alone.
+## What happens to the previous project?
+
+Serialize uses the standard macOS open command. It needs no Automation grant. Opening a
+project can bring Xcode forward. XCTower never quits Xcode or sends a global shortcut.
+
+- **Manual approval** · Existing windows stay open. A successful `take` means macOS
+  accepted the request. Confirm the project through MCP before working.
+- **[Auto Approve](xcode-trust.md)** · The helper uses its existing Accessibility grant
+  to check the requested path. Once the new project appears, the helper can press Close
+  on the previous window if it can still identify the one XCTower opened.
+  It leaves pre-existing, replaced and ambiguous windows alone.
+
+Finish builds and stop running apps before releasing Xcode. XCTower doesn’t stop a scheme
+or answer save and stop prompts. If a close is unconfirmed, check the old window and
+resolve any prompt before retrying. A failed handoff can leave both projects open.
 
 ## Follow a handoff
 
@@ -35,7 +46,8 @@ For a manual handoff, replace `12345` with this connection’s server PID and
 1. Run `xctower take MyApp.xcodeproj --pid 12345`. Wait for it to succeed.
    If opening fails, check the error and `xctower status` to see whether you own the lease.
 2. Call `XcodeListWindows`. Wait for the result, match the exact `workspacePath` and use
-   that row’s `tabIdentifier`. Repeat after switching windows or reconnecting.
+   that row’s `tabIdentifier`. While Xcode opens the project, allow up to two minutes for it
+   to appear. Stop if there’s no exact match. List again after switching windows or reconnecting.
 3. Complete the project work. Wait for builds and runs to finish.
 4. Run `xctower release --pid 12345`.
 
@@ -63,13 +75,17 @@ A lease cannot clear a [stale Allow prompt](troubleshooting.md#stale-prompts).
 - A window listing reads the published lease without taking the mutex. Each new listing
   invalidates the old tab authorization. Only the latest successful listing in the current
   turn can authorize a tab. Project calls recheck that turn under the mutex before dispatch.
-- A separate lock protects project changes. `~/.xctower/window` records the Xcode process,
-  window IDs and absolute path for projects XCTower opened. It never adopts an existing project.
-- XCTower asks Xcode for windows that display workspace documents. Other windows can stay
-  open without supplying a project path. A window that closes during the listing drops out.
-  If Xcode cannot return one absolute path for a remaining workspace window, the handoff stops.
-- Before stopping a scheme and again before closing its workspace, XCTower checks the
-  process, path and window IDs against the windows it identified as its own.
+- A separate lock protects project changes. The enrolled CLI sends the requested path to
+  the helper over a verified XPC connection. The helper compares windows before and after
+  opening. It keeps the previous window and its Close button in memory for one Xcode
+  process. Restarting the helper or Xcode clears ownership.
+- Xcode’s workspace pane exposes the project path through Accessibility. The window’s
+  document URL can point to the selected source file. The helper ignores titles, editor
+  URLs and focus. It requires a unique matching workspace and rechecks both windows
+  immediately before pressing Close. If Xcode stops exposing the requested path, the
+  helper cannot confirm the handoff and `take` reports the failure.
+- The helper sends at most one press and checks that the old window disappeared while
+  the requested one stayed open. The agent still checks the full path through MCP.
 
 </details>
 

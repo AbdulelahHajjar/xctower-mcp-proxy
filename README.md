@@ -51,6 +51,8 @@ xctower setup
      Grant [Accessibility](docs/xcode-trust.md) to `xctower-approver` in System Settings.
      All clients using the trusted installation share approval, including after updates.
    - **Setup later** keeps approval manual.
+   - With [Serialize](docs/serialize.md), Auto Approve can also close the previous
+     agent’s window. Manual approval leaves windows open. Neither needs macOS Automation.
 3. Review and apply the changes, then reconnect your agent.
 
 Your agent’s tool permissions still apply.

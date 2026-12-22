@@ -65,8 +65,11 @@ A lease cannot clear a [stale Allow prompt](troubleshooting.md#stale-prompts).
   turn can authorize a tab. Project calls recheck that turn under the mutex before dispatch.
 - A separate lock protects project changes. `~/.xctower/window` records the Xcode process,
   window IDs and absolute path for projects XCTower opened. It never adopts an existing project.
-- XCTower checks the window IDs before closing and verifies changes through Apple events.
-  It stops if enumeration fails and leaves reopened or additional windows alone.
+- XCTower asks Xcode for windows that display workspace documents. Other windows can stay
+  open without supplying a project path. A window that closes during the listing drops out.
+  If Xcode cannot return one absolute path for a remaining workspace window, the handoff stops.
+- Before stopping a scheme and again before closing its workspace, XCTower checks the
+  process, path and window IDs against the windows it identified as its own.
 
 </details>
 
